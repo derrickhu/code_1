@@ -282,18 +282,18 @@ namespace Liangshan
             leaderHit.color = new Color(0, 0, 0, 0);
             Ui.Tap(leaderHit, () => LordInfo(), null, false);
 
-            // 村长技能章挂在点将碉台右侧台肩，04 鎏金八角章底座。
-            _lordBadge = Ui.Bottom(_root, 108, 108, new Vector2(72, 72), "lordSkill");
-            _lordGlow = Ui.Box(_lordBadge, new Vector2(118, 118), Vector2.zero, Pal.Gold.A(0), Art.SoftDot, "glow");
-            var lbg = Ui.Icon(_lordBadge, "ui/h_round", 72, Vector2.zero);
-            _lordFill = Ui.Box(_lordBadge, new Vector2(56, 56), Vector2.zero, Pal.Hex("F2B632").A(0.85f), Art.Circle, "fill");
+            // 村长技能章挂在点将碉台右侧台肩，放大为 84px 高对比八角章底座。
+            _lordBadge = Ui.Bottom(_root, 114, 104, new Vector2(84, 84), "lordSkill");
+            _lordGlow = Ui.Box(_lordBadge, new Vector2(136, 136), Vector2.zero, Pal.Gold.A(0), Art.SoftDot, "glow");
+            var lbg = Ui.Icon(_lordBadge, "ui/h_round", 84, Vector2.zero);
+            _lordFill = Ui.Box(_lordBadge, new Vector2(66, 66), Vector2.zero, Pal.Hex("FFC638").A(0.90f), Art.Circle, "fill");
             _lordFill.type = Image.Type.Filled;
             _lordFill.fillMethod = Image.FillMethod.Radial360;
             _lordFill.fillOrigin = (int)Image.Origin360.Top;
             _lordFill.fillClockwise = true;
-            Ui.Icon(_lordBadge, "ui/lv", 52, Vector2.zero);
-            Ui.Icon(_lordBadge, "ic_sword", 34, new Vector2(0, 4));
-            _lordCd = Ui.Outlined(_lordBadge, "", 20, Pal.Hex("FFF2B2"), new Vector2(0, -16), new Vector2(84, 26), Pal.Hex("0E1A28"), 1.8f);
+            Ui.Icon(_lordBadge, "ui/lv", 60, Vector2.zero);
+            Ui.Icon(_lordBadge, "ic_sword", 38, new Vector2(0, 5));
+            _lordCd = Ui.Outlined(_lordBadge, "", 22, Pal.Hex("FFF6C4"), new Vector2(0, -18), new Vector2(92, 28), Pal.Hex("0E1A28"), 2.0f);
             Ui.Tap(lbg, () => LordInfo(), _lordBadge, false);
 
             _bubble = Ui.Bottom(_root, 0, 306, new Vector2(432, 118), "bubble");
@@ -540,6 +540,12 @@ namespace Liangshan
             _lordFill.fillAmount = charge;
             _lordCd.text = B.LordT > 0.5f ? $"{Mathf.CeilToInt(B.LordT)}s" : "";
             _lordGlow.color = Pal.Gold.A(B.LordT < 3f ? 0.35f + 0.25f * Mathf.Sin(Time.unscaledTime * 8f) : 0);
+            if (_v.ThroneAura)
+            {
+                bool readySoon = B.LordT < 2.5f;
+                float pulse = readySoon ? 0.82f + 0.18f * Mathf.Sin(Time.unscaledTime * 8f) : 0.64f + 0.10f * Mathf.Sin(Time.unscaledTime * 3.2f);
+                _v.ThroneAura.color = (readySoon ? Pal.Hex("FFE268") : Color.white).A(pulse);
+            }
 
             UpdateBubble(dt);
             if (_info && ((_infoT -= dt) <= 0 || (_infoSlot != null && _infoSlot.Unit == null))) CloseInfo();
@@ -651,20 +657,20 @@ namespace Liangshan
         {
             bool canSum = B.CanSummon;
             _sumCost.text = Ui.Num(B.SummonCost);
-            _sumCost.color = canSum ? Color.white : B.SpendableCoins >= B.SummonCost ? Pal.Hex("AFC2D4") : Pal.Hex("FF5C52");
-            _sumRim.color = canSum ? Pal.Hex("FFB800") : Pal.Hex("4A5C70");
-            _sumFace.color = canSum ? Pal.Hex("2A1018") : Pal.Hex("101828");
-            _sumBevel.color = canSum ? Pal.Hex("481824") : Pal.Hex("182438");
-            _sumLabel.color = canSum ? Pal.Hex("FFE268") : Pal.Hex("9BB2C8");
+            _sumCost.color = canSum ? Color.white : B.SpendableCoins >= B.SummonCost ? Pal.Hex("C2D4E6") : Pal.Hex("FF6B62");
+            _sumRim.color = canSum ? Pal.Hex("FFC238") : Pal.Hex("627A96");
+            _sumFace.color = canSum ? Pal.Hex("3B2818") : Pal.Hex("1F2E46");
+            _sumBevel.color = canSum ? Pal.Hex("5E3F22") : Pal.Hex("2B3F5E");
+            _sumLabel.color = canSum ? Pal.Hex("FFE678") : Pal.Hex("B4C8DC");
             _sumGlow.color = Pal.Hex("FFB800").A(canSum ? 0.26f + 0.12f * Mathf.Sin(Time.unscaledTime * 5f) : 0);
 
             bool canEnh = B.CanEnhance && SummonedEnough();
             _enhCost.text = Ui.Num(B.EnhanceCost);
-            _enhCost.color = canEnh ? Color.white : B.SpendableCoins >= B.EnhanceCost ? Pal.Hex("AFC2D4") : Pal.Hex("FF5C52");
-            _enhRim.color = canEnh ? Pal.Hex("00E5FF") : Pal.Hex("3E5872");
-            _enhFace.color = canEnh ? Pal.Hex("0B182E") : Pal.Hex("0E1728");
-            _enhBevel.color = canEnh ? Pal.Hex("132E54") : Pal.Hex("16243A");
-            _enhLabel.color = canEnh ? Pal.Hex("88F6FF") : Pal.Hex("9BB2C8");
+            _enhCost.color = canEnh ? Color.white : B.SpendableCoins >= B.EnhanceCost ? Pal.Hex("C2D4E6") : Pal.Hex("FF6B62");
+            _enhRim.color = canEnh ? Pal.Hex("38E8FF") : Pal.Hex("587492");
+            _enhFace.color = canEnh ? Pal.Hex("18365A") : Pal.Hex("1D2C44");
+            _enhBevel.color = canEnh ? Pal.Hex("244F80") : Pal.Hex("283C5A");
+            _enhLabel.color = canEnh ? Pal.Hex("98F8FF") : Pal.Hex("B4C8DC");
             _enhGlow.color = Pal.Hex("00E5FF").A(canEnh ? 0.24f + 0.12f * Mathf.Sin(Time.unscaledTime * 5f) : 0);
             if (_v.Book)
             {
@@ -1354,7 +1360,7 @@ namespace Liangshan
             }
         }
 
-        RectTransform OpenModal(string kind, float dim = 0.7f)
+        RectTransform OpenModal(string kind, float dim = 0.56f)
         {
             CloseInfo();
             _modalKind = kind;
@@ -1362,7 +1368,7 @@ namespace Liangshan
             m.anchorMin = Vector2.zero;
             m.anchorMax = Vector2.one;
             m.offsetMin = m.offsetMax = Vector2.zero;
-            var bg = Ui.Fill(m, new Color(0.02f, 0.04f, 0.08f, dim), true, "dim");
+            var bg = Ui.Fill(m, new Color(0.05f, 0.09f, 0.17f, dim), true, "dim");
             var g = m.gameObject.AddComponent<CanvasGroup>();
             Tween.Fade(g, 0, 1, 0.18f);
             _modal = m;
@@ -1618,14 +1624,14 @@ namespace Liangshan
 
         void OpenCards()
         {
-            var c = OpenModal("cards", 0.86f);
+            var c = OpenModal("cards", 0.58f);
             Sfx.Play(Snd.Card);
             bool star = B.StarPick.HasValue;
 
-            // 图 6（03·战中肉鸽三选一）同款：中央飞碟荧光绿锥形牵引光束自顶而下贯穿三卡舞台！
-            var beamOuter = Ui.Box(c, new Vector2(640, 1680), new Vector2(0, -20), Pal.Hex("00F57A").A(0.22f), Art.SoftDot, "ufoBeamOuter");
+            // 护眼柔化冰青飞碟光束贯穿三卡舞台，告别浓黑遮罩与高饱和刺眼荧光绿
+            var beamOuter = Ui.Box(c, new Vector2(640, 1680), new Vector2(0, -20), Pal.Hex("4CE8FF").A(0.15f), Art.SoftDot, "ufoBeamOuter");
             beamOuter.raycastTarget = false;
-            var beamCore = Ui.Box(c, new Vector2(360, 1440), new Vector2(0, 40), Pal.Hex("00FF90").A(0.16f), Art.SoftDot, "ufoBeamCore");
+            var beamCore = Ui.Box(c, new Vector2(360, 1440), new Vector2(0, 40), Pal.Hex("98F6FF").A(0.10f), Art.SoftDot, "ufoBeamCore");
             beamCore.raycastTarget = false;
 
             if (star)

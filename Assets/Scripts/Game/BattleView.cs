@@ -35,7 +35,7 @@ namespace Liangshan
         readonly List<Shot> _goneShots = new List<Shot>();
         readonly HashSet<Shot> _liveShots = new HashSet<Shot>();
         public Transform Book, Leader, Drum;
-        public SpriteRenderer BookLit, BookAura;
+        public SpriteRenderer BookLit, BookAura, ThroneAura;
         int _coinsFlying;
         float _hitSfxGap, _bowGap;
 
@@ -139,8 +139,8 @@ namespace Liangshan
             {
                 _root = new GameObject("gate").transform;
                 _root.SetParent(parent, false);
-                _void = WorldFx.Spr(_root, Art.SoftDot, Vector2.zero, 1f, -92, new Color(0.02f, 0.04f, 0.08f, 0.72f), "void");
-                _glow = WorldFx.Additive(WorldFx.Spr(_root, Art.SoftDot, Vector2.zero, 1f, -90, new Color(0f, 0.96f, 0.48f, 0f), "glow"));
+                _void = WorldFx.Spr(_root, Art.SoftDot, Vector2.zero, 1f, -92, new Color(0.06f, 0.12f, 0.22f, 0.36f), "void");
+                _glow = WorldFx.Additive(WorldFx.Spr(_root, Art.SoftDot, Vector2.zero, 1f, -90, new Color(0.28f, 0.92f, 1.0f, 0f), "glow"));
             }
 
             public void Place(Vector2 bottom, float w, float h)
@@ -163,7 +163,7 @@ namespace Liangshan
                 float prev = _open;
                 _open = Mathf.MoveTowards(_open, want ? 1f : 0f, Time.deltaTime * (want ? 3.4f : 1.8f));
                 float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 9f);
-                _glow.color = new Color(0f, 0.96f, 0.48f, 0.34f * _open * pulse);
+                _glow.color = new Color(0.28f, 0.92f, 1.0f, 0.26f * _open * pulse);
                 if (prev > 0.02f && _open <= 0f)
                     WorldFx.I.Dust(_bottom + new Vector2(0, -0.05f), _w * 0.95f, DustCol.A(0.38f), 0.45f, 95);
             }
@@ -174,10 +174,10 @@ namespace Liangshan
             _bg = WorldFx.Spr(_world, Art.Img(B.Stage.Bg), Vector2.zero, 1, -100, null, "bg");
             const float camW = 22f;
 
-            // 防线后方 04 风格午夜黑曜石战术地坪（#0A1020 / #111A30 切面装甲砖 + #1D2C4E 微青接缝 + #FFB800 高亮安全警戒条）
+            // 防线后方护眼提亮钢蓝战术装甲地坪（#21304A / #2A3D5C 切面装甲砖 + #3E5880 高光接缝 + #FFB800 安全警戒条）
             float floorTop = -5.85f;
             float floorBottom = Bottom - 0.5f;
-            WorldFx.Block(_world, Art.White, new Vector2(0, (floorTop + floorBottom) * 0.5f), new Vector2(camW + 1, floorTop - floorBottom), 40, Pal.Hex("0A1020"), "floor");
+            WorldFx.Block(_world, Art.White, new Vector2(0, (floorTop + floorBottom) * 0.5f), new Vector2(camW + 1, floorTop - floorBottom), 40, Pal.Hex("21304A"), "floor");
             var rng = new System.Random(7);
             int row = 0;
             for (float y = floorTop - 0.52f; y > floorBottom - 0.6f; y -= 1.18f, row++)
@@ -185,40 +185,41 @@ namespace Liangshan
                 for (float x = -camW * 0.5f - 1.2f; x < camW * 0.5f + 1.2f; x += 2.24f)
                 {
                     float v = 0.96f + (float)rng.NextDouble() * 0.07f;
-                    WorldFx.Block(_world, Art.RoundedSmall, new Vector2(x, y), new Vector2(2.16f, 1.10f), 41, Pal.Hex("111A30").Mul(v), "slab");
-                    WorldFx.Block(_world, Art.RoundedSmall, new Vector2(x, y + 0.48f), new Vector2(2.08f, 0.05f), 41, Pal.Hex("1D2C4E").Mul(v), "slabLit");
+                    WorldFx.Block(_world, Art.RoundedSmall, new Vector2(x, y), new Vector2(2.16f, 1.10f), 41, Pal.Hex("2A3D5C").Mul(v), "slab");
+                    WorldFx.Block(_world, Art.RoundedSmall, new Vector2(x, y + 0.48f), new Vector2(2.08f, 0.05f), 41, Pal.Hex("3E5880").Mul(v), "slabLit");
                 }
             }
-            // 防线内侧联防鎏金黑曜石安全警戒标线
-            WorldFx.Block(_world, Art.White, new Vector2(0, floorTop - 0.06f), new Vector2(WallW * 0.96f, 0.11f), 42, Pal.Hex("070B16"), "warnBase");
+            // 防线内侧联防鎏金安全警戒标线
+            WorldFx.Block(_world, Art.White, new Vector2(0, floorTop - 0.06f), new Vector2(WallW * 0.96f, 0.11f), 42, Pal.Hex("121C2E"), "warnBase");
             for (float sx = -WallW * 0.46f; sx <= WallW * 0.46f; sx += 0.64f)
                 WorldFx.Block(_world, Art.RoundedSmall, new Vector2(sx, floorTop - 0.06f), new Vector2(0.36f, 0.08f), 43, Pal.Hex("FFB800"), "warnStripe");
             var shade = WorldFx.Block(_world, Art.VGrad, new Vector2(0, floorTop - 0.65f), new Vector2(camW + 1, 1.3f), 44, new Color(0, 0, 0, 0.0f), "shade");
-            shade.color = new Color(0.02f, 0.04f, 0.09f, 0.45f);
+            shade.color = new Color(0.05f, 0.09f, 0.16f, 0.28f);
             shade.flipY = true;
 
             // 寨墙：玄青条石城垣 + 两侧角楼，走道对齐基础格那一行。
             _wall = WorldFx.Spr(_world, Art.Img("wall"), new Vector2(0, -5.22f), WallW, 100, null, "wall");
-            WorldFx.Block(_world, Art.GroundShadow, new Vector2(0, -6.12f), new Vector2(WallW * 1.04f, 0.72f), 95, new Color(0.03f, 0.06f, 0.1f, 0.48f), "wallShadow");
+            WorldFx.Block(_world, Art.GroundShadow, new Vector2(0, -6.12f), new Vector2(WallW * 1.04f, 0.72f), 95, new Color(0.05f, 0.09f, 0.16f, 0.34f), "wallShadow");
 
-            // 底座三件：左天书兵法坛、中青石凹槽点将碉台（宋江 Q 版坐镇台心，头顶严控在血条底线以下）、右聚义战鼓营寨。
+            // 底座三件：左改装手提箱、中鎏金八角星台（村长裁去空白留白后挺拔坐镇台心，头顶严控在绿血条底线以下绝不遮挡）、右摇人警铃大喇叭。
             float py = PropY;
-            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(-3.04f, py - 0.88f), 1f, 58, new Color(0.02f, 0.05f, 0.09f, 0.50f), "bookShadow")
+            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(-3.04f, py - 0.88f), 1f, 58, new Color(0.04f, 0.08f, 0.15f, 0.42f), "bookShadow")
                 .transform.localScale = new Vector3(2.35f, 0.82f, 1f);
-            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(3.04f, py - 0.88f), 1f, 58, new Color(0.02f, 0.05f, 0.09f, 0.50f), "drumShadow")
+            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(3.04f, py - 0.88f), 1f, 58, new Color(0.04f, 0.08f, 0.15f, 0.42f), "drumShadow")
                 .transform.localScale = new Vector3(2.45f, 0.85f, 1f);
-            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(0, py - 0.96f), 1f, 58, new Color(0.02f, 0.05f, 0.09f, 0.56f), "throneShadow")
-                .transform.localScale = new Vector3(2.95f, 1.02f, 1f);
-            WorldFx.Spr(_world, Art.Img("b_throne_base"), new Vector2(0, py - 0.34f), 2.56f, 62, null, "throneBase");
-            const float feetY = -0.26f;
-            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(0, py + feetY + 0.03f), 1f, 298, new Color(0.06f, 0.10f, 0.16f, 0.42f), "leaderShadow")
-                .transform.localScale = new Vector3(0.84f, 0.24f, 1f);
+            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(0, py - 0.96f), 1f, 58, new Color(0.04f, 0.08f, 0.15f, 0.48f), "throneShadow")
+                .transform.localScale = new Vector3(3.05f, 1.06f, 1f);
+            WorldFx.Spr(_world, Art.Img("b_throne_base"), new Vector2(0, py - 0.36f), 2.62f, 62, null, "throneBase");
+            ThroneAura = WorldFx.Spr(_world, Art.Img("throne_aura"), new Vector2(0, py - 0.34f), 2.56f, 63, Color.white.A(0.75f), "throneAura");
+            const float feetY = -0.50f;
+            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(0, py + feetY + 0.03f), 1f, 298, new Color(0.05f, 0.09f, 0.16f, 0.48f), "leaderShadow")
+                .transform.localScale = new Vector3(1.42f, 0.38f, 1f);
             Book = WorldFx.Spr(_world, Art.Img("prop_book"), new Vector2(-3.04f, py - 0.18f), 2.16f, 300, null, "book").transform;
             BookLit = WorldFx.Spr(Book, Art.Img("prop_book_lit"), Vector2.zero, 1f, 301, Color.white.A(0f), "bookLit");
             BookAura = WorldFx.Spr(Book, Art.SoftDot, new Vector2(0f, 0.24f), 0.72f, 302, Pal.Hex("68F4FF").A(0f), "bookAura");
             BookAura.sharedMaterial = WorldFx.AddMat;
             BookAura.transform.localScale = new Vector3(0.82f, 0.56f, 1f);
-            Leader = WorldFx.Spr(_world, Art.Img("prop_songjiang"), new Vector2(0, py + feetY + 0.62f), 1.28f, 301, null, "songjiang").transform;
+            Leader = WorldFx.Spr(_world, Art.Img("prop_songjiang"), new Vector2(0, py + 0.28f), 2.22f, 301, null, "songjiang").transform;
             Drum = WorldFx.Spr(_world, Art.Img("prop_drum"), new Vector2(3.04f, py - 0.14f), 2.26f, 300, null, "drum").transform;
         }
 
@@ -1534,8 +1535,8 @@ namespace Liangshan
             {
                 if (Leader == null) return;
                 float rot, sc;
-                if (k < 0.35f) { float a = Tween.OutCubic(k / 0.35f); rot = 10f * a; sc = 1f + 0.06f * a; }
-                else { float a = (k - 0.35f) / 0.65f; rot = Mathf.Lerp(-14f, 0f, Tween.OutCubic(a)); sc = 1f + Mathf.Lerp(0.16f, 0f, Tween.OutCubic(a)); }
+                if (k < 0.35f) { float a = Tween.OutCubic(k / 0.35f); rot = 8f * a; sc = 1f + 0.05f * a; }
+                else { float a = (k - 0.35f) / 0.65f; rot = Mathf.Lerp(-10f, 0f, Tween.OutCubic(a)); sc = 1f + Mathf.Lerp(0.10f, 0f, Tween.OutCubic(a)); }
                 Leader.localRotation = Quaternion.Euler(0, 0, rot);
                 Leader.localScale = baseScale * sc;
             }, () => { if (Leader != null) { Leader.localRotation = Quaternion.identity; Leader.localScale = baseScale; } });
@@ -2062,6 +2063,21 @@ namespace Liangshan
                 return 0f;
             }
 
+            static string SlotArt(Unit u)
+            {
+                if (u == null) return "b_slot_empty";
+                switch (u.Def.Kind)
+                {
+                    case Role.Fighter: return "b_slot_fighter";
+                    case Role.Archer: return "b_slot_archer";
+                    case Role.Bomber: return "b_slot_bomber";
+                    case Role.Mage: return "b_slot_mage";
+                    case Role.Support: return "b_slot_support";
+                    case Role.Control: return "b_slot_control";
+                    default: return "b_slot";
+                }
+            }
+
             public SlotView(BattleView v, Slot s, Transform parent)
             {
                 _v = v;
@@ -2071,16 +2087,16 @@ namespace Liangshan
                 Root.SetParent(parent, false);
                 Root.localPosition = s.Pos.ToV();
                 bool front = s.Pos.Y > Layout.WallRowY + 0.5f;
-                if (front) WorldFx.Block(Root, Art.GroundShadow, new Vector2(0, -0.52f), new Vector2(1.52f, 0.54f), 140, new Color(0.02f, 0.05f, 0.09f, 0.5f), "shadow");
-                // 石垛几何锚点：b_slot 顶面蓝色凹槽中心在纹理 +0.115 高度处；将 frame 下沉到 -0.10，使好汉双脚稳稳踩在凹槽石面正中。
+                if (front) WorldFx.Block(Root, Art.GroundShadow, new Vector2(0, -0.52f), new Vector2(1.56f, 0.56f), 140, new Color(0.03f, 0.07f, 0.14f, 0.42f), "shadow");
+                // 石垛几何锚点：b_slot 顶面凹槽中心在纹理 +0.115 高度处；将 frame 下沉到 -0.10，使好汉双脚稳稳踩在凹槽石面正中。
                 _selGlow = WorldFx.Additive(WorldFx.Spr(Root, Art.SoftDot, new Vector2(0, -0.06f), 1f, 149, SelColor.A(0f), "selGlow"));
-                _selGlow.transform.localScale = new Vector3(TileSize.x * 1.55f, TileSize.y * 1.45f, 1f);
-                _frame = WorldFx.Spr(Root, Art.Img("b_slot"), new Vector2(0, -0.10f), 1.38f, 151, FrameColor, "frame");
+                _selGlow.transform.localScale = new Vector3(TileSize.x * 1.62f, TileSize.y * 1.50f, 1f);
+                _frame = WorldFx.Spr(Root, Art.Img("b_slot_empty"), new Vector2(0, -0.10f), 1.46f, 151, FrameColor, "frame");
                 _inner = WorldFx.Block(Root, Art.RoundedSmall, new Vector2(0, 0.05f), TileSize - new Vector2(0.32f, 0.40f), 152, InnerColor, "inner");
-                _glow = WorldFx.Spr(Root, Art.SoftDot, new Vector2(0, 0.04f), 1.3f, 157, new Color(1, 1, 1, 0), "glow");
-                _glow.transform.localScale = new Vector3(0.98f, 0.44f, 1);
+                _glow = WorldFx.Spr(Root, Art.SoftDot, new Vector2(0, 0.04f), 1.36f, 157, new Color(1, 1, 1, 0), "glow");
+                _glow.transform.localScale = new Vector3(1.02f, 0.46f, 1);
                 _ring = WorldFx.Spr(Root, Art.SoftDot, new Vector2(0, 0.02f), 1f, 158, new Color(1, 1, 1, 0), "ring");
-                _ring.transform.localScale = new Vector3(0.84f, 0.34f, 1);
+                _ring.transform.localScale = new Vector3(0.88f, 0.36f, 1);
                 _figs = new GameObject("figs").transform;
                 _figs.SetParent(Root, false);
             }
@@ -2101,6 +2117,7 @@ namespace Liangshan
                 _home.Clear();
                 _sizes.Clear();
                 _crown = null;
+                _frame.sprite = Art.Img(SlotArt(u));
                 if (u == null)
                 {
                     _ring.color = new Color(1, 1, 1, 0);
@@ -2122,10 +2139,10 @@ namespace Liangshan
                 float size;
                 switch (u.Star)
                 {
-                    case 1: pos = new[] { new Vector2(0, 0) }; size = 1.02f; break;
-                    case 2: pos = new[] { new Vector2(-0.22f, 0.02f), new Vector2(0.22f, -0.02f) }; size = 0.86f; break;
-                    case 3: pos = new[] { new Vector2(0, 0.13f), new Vector2(-0.23f, -0.05f), new Vector2(0.23f, -0.07f) }; size = 0.76f; break;
-                    default: pos = new[] { new Vector2(0, 0) }; size = 1.28f; break;
+                    case 1: pos = new[] { new Vector2(0, 0) }; size = 1.16f; break;
+                    case 2: pos = new[] { new Vector2(-0.24f, 0.02f), new Vector2(0.24f, -0.02f) }; size = 0.96f; break;
+                    case 3: pos = new[] { new Vector2(0, 0.15f), new Vector2(-0.25f, -0.05f), new Vector2(0.25f, -0.07f) }; size = 0.85f; break;
+                    default: pos = new[] { new Vector2(0, 0) }; size = 1.40f; break;
                 }
                 // 对齐石垛顶面凹槽正中（frame 在 -0.10 时顶面凹槽从 y=-0.22 到 y=+0.34，中心 +0.06；feet=-0.06 让鞋底稳踩在凹槽石心 y=1014，绝不压前沿蓝线）。
                 float feet = -0.06f;
@@ -2371,7 +2388,7 @@ namespace Liangshan
         {
             readonly Enemy _e;
             readonly Transform _root;
-            readonly SpriteRenderer _body, _shadow, _aura;
+            readonly SpriteRenderer _body, _shadow, _targetRing, _aura;
             readonly SpriteRenderer _barBg, _bar;
             readonly Transform _barRoot;
             SpriteRenderer _stun, _tag, _shield;
@@ -2471,8 +2488,11 @@ namespace Liangshan
                 _h = DrawH(e);
                 _root = new GameObject(e.Def.Name).transform;
                 _root.SetParent(parent, false);
-                _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 0, new Color(0.03f, 0.05f, 0.09f, 0.54f), "shadow");
-                _shadow.transform.localScale = new Vector3(_h * 0.72f, _h * 0.24f, 1);
+                _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 0, new Color(0.04f, 0.06f, 0.12f, 0.42f), "shadow");
+                _shadow.transform.localScale = new Vector3(_h * 0.68f, _h * 0.22f, 1);
+                bool eliteRing = e.Def.IsBoss || e.Big;
+                float ringSpan = Mathf.Clamp(_h * (eliteRing ? 1.02f : 0.86f), 0.70f, 1.92f);
+                _targetRing = WorldFx.Spr(_root, Art.Img(eliteRing ? "en_ring_elite" : "en_ring"), new Vector2(0, -0.01f), ringSpan, 119, Color.white.A(0.86f), "targetRing");
                 if (e.Def.Kind == EnemyKind.Porter || e.Big)
                 {
                     var c = e.Def.Kind == EnemyKind.Porter ? Pal.Gold : e.Def.IsBoss ? Pal.Red : Pal.Purple;
@@ -2548,7 +2568,8 @@ namespace Liangshan
                 if (sliding && !e.Def.Flying && Random.value < Time.deltaTime * 14f)
                     WorldFx.I.Dust(p + new Vector2(Random.Range(-0.12f, 0.12f), -0.02f), _h * 0.42f, DustCol.A(0.45f), 0.35f, 95);
                 int order = WorldFx.Order(p.y);
-                _shadow.sortingOrder = 120;
+                _shadow.sortingOrder = 118;
+                if (_targetRing) _targetRing.sortingOrder = 119;
                 if (_aura) { _aura.sortingOrder = 121; _aura.color = _aura.color.A(0.35f + 0.2f * Mathf.Sin(Time.time * 5f)); }
                 _body.sortingOrder = order;
                 if (_tag) { _tag.sortingOrder = order + 2; _tag.transform.localPosition = new Vector2(0, _h + 0.3f + Mathf.Sin(Time.time * 5f) * 0.06f); }
