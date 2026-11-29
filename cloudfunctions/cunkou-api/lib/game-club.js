@@ -19,15 +19,40 @@ const TYPE_DAY_LIKES = 4;
 const TYPE_DAY_COMMENTS = 5;
 const TYPE_DAY_POSTS = 6;
 
+function isCollectionNotExistError(error) {
+  const msg = String((error && error.message) || (error && error.code) || error || '');
+  return /collection not exist|DATABASE_COLLECTION_NOT_EXIST|ResourceNotFound|Db or Table not exist|-502005/i.test(msg);
+}
+
+function getSessionCollectionName() {
+  return getCollectionName('wxSessions', 'wx');
+}
+
 function getSessionCollection() {
-  return getApp().database().collection(getCollectionName('wxSessions', 'wx'));
+  return getApp().database().collection(getSessionCollectionName());
+}
+
+async function ensureSessionCollection() {
+  const db = getApp().database();
+  if (typeof db.createCollection === 'function') {
+    try {
+      await db.createCollection(getSessionCollectionName());
+    } catch (_) {}
+  }
 }
 
 async function upsertWxSession(userId, sessionKey) {
   if (!sessionKey) return;
   const col = getSessionCollection();
   const now = Date.now();
-  const res = await col.where({ userId }).limit(1).get();
+  let res;
+  try {
+    res = await col.where({ userId }).limit(1).get();
+  } catch (error) {
+    if (!isCollectionNotExistError(error)) throw error;
+    await ensureSessionCollection();
+    res = await col.where({ userId }).limit(1).get();
+  }
   const existing = (res && Array.isArray(res.data) && res.data[0]) || null;
   if (existing && existing._id) {
     await col.doc(existing._id).update({ sessionKey, updatedAt: now });
@@ -37,7 +62,16 @@ async function upsertWxSession(userId, sessionKey) {
 }
 
 async function readWxSessionKey(userId) {
-  const res = await getSessionCollection().where({ userId }).limit(1).get();
+  let res;
+  try {
+    res = await getSessionCollection().where({ userId }).limit(1).get();
+  } catch (error) {
+    if (isCollectionNotExistError(error)) {
+      await ensureSessionCollection();
+      return '';
+    }
+    throw error;
+  }
   const doc = (res && Array.isArray(res.data) && res.data[0]) || null;
   return doc && typeof doc.sessionKey === 'string' ? doc.sessionKey : '';
 }

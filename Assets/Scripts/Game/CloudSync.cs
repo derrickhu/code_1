@@ -146,6 +146,12 @@ namespace Liangshan
             long remoteAt = d != null ? d.updatedAt : 0L;
             if (d == null || !d.exists || string.IsNullOrEmpty(raw))
             {
+                if (remoteAt > 0L)
+                {
+                    _m.baseRemote = remoteAt;
+                    _m.updatedAt = Math.Max(_m.updatedAt, remoteAt + 1L);
+                    WriteMeta();
+                }
                 Confirm();
                 if (!hasLocal) yield break;
                 if (!_m.dirty) Touch();
@@ -159,6 +165,11 @@ namespace Liangshan
                 yield break;
             }
 
+            if (remoteAt > _m.baseRemote)
+            {
+                _m.baseRemote = remoteAt;
+                WriteMeta();
+            }
             Confirm();
             if (_m.updatedAt > remoteAt && !_m.dirty) Touch();
             else if (_m.dirty) Schedule("startup-local-newer");
@@ -237,7 +248,17 @@ namespace Liangshan
                 _fail = 0;
                 _disabled = false;
                 if (string.IsNullOrEmpty(meta))
-                    Debug.LogWarning("[CloudSync] STALE_UPDATE with empty remote, keep local");
+                {
+                    Debug.LogWarning("[CloudSync] STALE_UPDATE with empty remote, advance baseRemote and keep local");
+                    if (remote.updatedAt > 0L)
+                    {
+                        _m.baseRemote = remote.updatedAt;
+                        _m.updatedAt = Math.Max(_m.updatedAt, remote.updatedAt + 1L);
+                        _m.dirty = true;
+                        WriteMeta();
+                        Schedule("stale-empty-remote");
+                    }
+                }
                 else
                 {
                     Debug.LogWarning("[CloudSync] remote is newer, overwrite local");

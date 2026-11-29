@@ -155,7 +155,7 @@ function buildZipBase64() {
 }
 
 async function ensureCollections() {
-  for (const table of ['cunkou_rank', 'cunkou_tt_rank']) {
+  for (const table of ['cunkou_rank', 'cunkou_tt_rank', 'cunkou_wxSessions', 'cunkou_saves', 'cunkou_tt_saves']) {
     try {
       await tc3Call('tcb', '2018-06-08', 'CreateTable', {
         EnvId: ENV_ID,
@@ -253,7 +253,19 @@ async function main() {
       if (listRes.statusCode !== 200) throw new Error(`[${label}] /rank/list (${board}) 失败: ${listRes.body}`);
     }
   }
-  console.log('✅ 云函数 cunkou-api 微信 + 抖音双端排行榜接口已全线就绪！');
+  const clubRes = await httpsReq({
+    hostname: GATEWAY_HOST,
+    path: '/cunkou-api/gameclub/sync',
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({}),
+  });
+  console.log(`      [gameclub] POST /cunkou-api/gameclub/sync -> HTTP ${clubRes.statusCode}: ${clubRes.body.slice(0, 180)}`);
+  if (clubRes.statusCode === 404) throw new Error(`/gameclub/sync 路由未生效 (404): ${clubRes.body}`);
+  console.log('✅ 云函数 cunkou-api 微信游戏圈 + 双端排行榜接口已全线就绪！');
 }
 
 main().catch((e) => {

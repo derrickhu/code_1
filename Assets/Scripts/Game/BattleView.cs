@@ -3793,7 +3793,7 @@ namespace Liangshan
                 }
             }
 
-            public void Destroy() => Object.Destroy(_root.gameObject);
+            public void Destroy() { if (_root) Object.Destroy(_root.gameObject); }
         }
     }
 
