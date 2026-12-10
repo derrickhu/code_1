@@ -1,4 +1,4 @@
-#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR && !DOUYIN_MINIGAME
 #define LIANGSHAN_WX_CLUB
 #endif
 using System;
@@ -25,46 +25,62 @@ namespace Liangshan
         public static void WelfareBottomTabs(Transform p, Transform layer, float panelHalfH, int activeTab)
         {
             int today = Profile.Today;
+            bool isDy = DouyinBridge.IsDouyin;
             int welBadge = (Meta.CanWelfare(S, today) ? 1 : 0) + Meta.AdBoxBadge(S);
             int clubBadge = Meta.ClubClaimableCount(S, today) + (S.ClubJoined == 0 && S.ClubSeen == 0 ? 1 : 0);
             int revisitBadge = Meta.CanClaimRevisit(S, today, WxProfile.IsFromRevisitShortcut) ? 1 : 0;
+            int dyBadge = (Meta.CanDySidebar(S, today) && DouyinBridge.LaunchedFromSidebar ? 1 : 0)
+                + (Meta.CanDyShortcut(S) ? 1 : 0);
             int signBadge = Meta.CanSign(S, today) ? 1 : 0;
             int mealBadge = Meta.MealsReady(S, DateTime.Now.Hour);
 
-            string[] names = { "每日福利", "游戏圈", "下拉复访", "签到", "守村宴" };
-            int[] badges = { welBadge, clubBadge, revisitBadge, signBadge, mealBadge };
-            const float btabW = 178f, btabH = 92f, btabGap = 182f;
+            string[] names = isDy
+                ? new[] { "每日福利", "入口有礼", "签到", "守村宴" }
+                : new[] { "每日福利", "游戏圈", "下拉复访", "签到", "守村宴" };
+            int[] ids = isDy
+                ? new[] { 0, 1, 3, 4 }
+                : new[] { 0, 1, 2, 3, 4 };
+            int[] badges = isDy
+                ? new[] { welBadge, dyBadge, signBadge, mealBadge }
+                : new[] { welBadge, clubBadge, revisitBadge, signBadge, mealBadge };
+            int mappedActive = isDy && activeTab == 2 ? 1 : activeTab;
+
+            float btabW = isDy ? 206f : 178f;
+            const float btabH = 92f;
+            float btabGap = isDy ? 214f : 182f;
+            float centerIdx = (names.Length - 1) * 0.5f;
             RectTransform activeRt = null;
 
             for (int i = 0; i < names.Length; i++)
             {
-                int ti = i;
-                bool on = i == activeTab;
+                int tabId = ids[i];
+                bool on = tabId == mappedActive;
                 var bt = Ui.Rect(p, "wbtab" + i);
-                bt.anchoredPosition = new Vector2((i - 2f) * btabGap, -panelHalfH - (on ? 42f : 46f));
+                bt.anchoredPosition = new Vector2((i - centerIdx) * btabGap, -panelHalfH - (on ? 42f : 46f));
                 bt.sizeDelta = new Vector2(btabW, btabH);
                 if (on) activeRt = bt;
                 else bt.SetAsFirstSibling();
 
                 var face = Ui.Skin(bt, on ? "codex_btab_on" : "codex_btab_off", new Vector2(btabW, btabH), Vector2.zero, 1f, null, "face");
                 if (on)
-                    Ui.Label(bt, names[i], 27, WarmTitle, Vector2.zero, new Vector2(164f, 48f), TextAnchor.MiddleCenter, Fonts.Heavy);
+                    Ui.Label(bt, names[i], 27, WarmTitle, Vector2.zero, new Vector2(btabW - 14f, 48f), TextAnchor.MiddleCenter, Fonts.Heavy);
                 else
-                    Ui.Outlined(bt, names[i], 25, Pal.Hex("D6E6F2"), new Vector2(0f, -4f), new Vector2(164f, 48f), Pal.Hex("1D3346"), 1.8f);
+                    Ui.Outlined(bt, names[i], 25, Pal.Hex("D6E6F2"), new Vector2(0f, -4f), new Vector2(btabW - 14f, 48f), Pal.Hex("1D3346"), 1.8f);
 
                 if (badges[i] > 0) Dot(bt, new Vector2(btabW * 0.5f - 18f, btabH * 0.5f - 28f), badges[i]);
                 Ui.Tap(face, () =>
                 {
-                    if (ti == activeTab) return;
+                    if (tabId == mappedActive) return;
                     CloseIfOpen(layer, "welfare");
                     CloseIfOpen(layer, "club");
+                    CloseIfOpen(layer, "dy_welfare");
                     CloseIfOpen(layer, "revisit");
                     CloseIfOpen(layer, "sign");
                     CloseIfOpen(layer, "meals");
-                    if (ti == 0) Welfare(layer);
-                    else if (ti == 1) GameClub(layer);
-                    else if (ti == 2) RevisitGift(layer);
-                    else if (ti == 3) SignIn(layer);
+                    if (tabId == 0) Welfare(layer);
+                    else if (tabId == 1) GameClub(layer);
+                    else if (tabId == 2) RevisitGift(layer);
+                    else if (tabId == 3) SignIn(layer);
                     else Meals(layer);
                 }, bt);
             }

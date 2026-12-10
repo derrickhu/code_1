@@ -10,9 +10,15 @@ var MiniGameHostLib = {
     lastSubConsumedAt: 0,
     armedDyProfileAt: 0,
     lastDyProfileAt: 0,
+    pendingShortcutOnTouch: 0,
     touchStartX: 0,
     touchStartY: 0,
     wxBtn: null,
+    kbHooked: false,
+    recorder: null,
+    recordStartAt: 0,
+    lastVideoPath: '',
+    lastVideoDurationMs: 0,
 
     normalizeAvatarUrl: function (u) {
       var v = String(u || '').trim();
@@ -46,8 +52,8 @@ var MiniGameHostLib = {
     },
 
     tt: function () {
-      if (typeof GameGlobal !== 'undefined' && GameGlobal.__tt) return GameGlobal.__tt;
       if (typeof tt !== 'undefined' && tt) return tt;
+      if (typeof GameGlobal !== 'undefined' && GameGlobal.__tt) return GameGlobal.__tt;
       return null;
     },
 
@@ -76,10 +82,58 @@ var MiniGameHostLib = {
 
     isSidebarOpts: function (res) {
       if (!res) return false;
-      if (res.launchFrom === 'homepage' && res.location === 'sidebar_card') return true;
-      if (res.scene === '021036' || res.scene === 21036) return true;
-      if (res.query && (res.query.from === 'sidebar' || res.query.launch_from === 'homepage')) return true;
+      var lf = String(res.launch_from || res.launchFrom || '');
+      var loc = String(res.location || '');
+      var sc = String(res.scene || '');
+      if (lf === 'homepage' && loc === 'sidebar_card') return true;
+      if ((sc === '021036' || sc === '21036') && (lf === 'homepage' || loc === 'sidebar_card')) return true;
+      if (res.query && res.query.from === 'sidebar' && lf === 'homepage') return true;
       return false;
+    },
+
+    refreshShortcut: function () {
+      var t = this.tt();
+      if (!t || typeof t.checkShortcut !== 'function') return;
+      var self = this;
+      try {
+        t.checkShortcut({
+          success: function (res) {
+            var exist = !!(res && res.status && res.status.exist);
+            self.send('shortcut_state', exist ? 1 : 0, '');
+          },
+          fail: function () {}
+        });
+      } catch (e) {}
+    },
+
+    doAddShortcut: function (fromGesture) {
+      var t = this.tt();
+      if (!t || typeof t.addShortcut !== 'function') {
+        this.send('shortcut_add', 0, '当前客户端暂不支持添加桌面');
+        return;
+      }
+      var self = this;
+      try {
+        t.addShortcut({
+          success: function () {
+            self.pendingShortcutOnTouch = 0;
+            self.send('shortcut_add', 1, '');
+            self.refreshShortcut();
+          },
+          fail: function (err) {
+            var code = err ? Number(err.errCode || err.errNo || 0) : 0;
+            var msg = (err && err.errMsg) ? String(err.errMsg) : '添加桌面未完成';
+            if (!fromGesture && (code === 21500 || msg.indexOf('21500') >= 0 || msg.indexOf('gesture') >= 0 || msg.indexOf('touch') >= 0)) {
+              self.pendingShortcutOnTouch = Date.now();
+              self.send('shortcut_add', 0, '21500:请轻点屏幕确认添加桌面');
+              return;
+            }
+            self.send('shortcut_add', 0, msg);
+          }
+        });
+      } catch (e) {
+        this.send('shortcut_add', 0, String(e));
+      }
     },
 
     ensureInit: function () {
@@ -98,6 +152,7 @@ var MiniGameHostLib = {
       try {
         if (typeof t.onShow === 'function') {
           t.onShow(function (res) {
+            self.refreshShortcut();
             if (self.isSidebarOpts(res)) {
               self.fromSidebar = 1;
               self.send('sidebar_show', 1, '');
@@ -141,6 +196,14 @@ var MiniGameHostLib = {
               if (dx * dx + dy * dy > 36 * 36) {
                 self.armedSubTmpls = null;
                 self.armedDyProfileAt = 0;
+                return;
+              }
+            }
+            if (self.pendingShortcutOnTouch > 0) {
+              var scAt = self.pendingShortcutOnTouch;
+              self.pendingShortcutOnTouch = 0;
+              if (Date.now() - scAt <= 8000) {
+                self.doAddShortcut(true);
                 return;
               }
             }
@@ -442,23 +505,8 @@ var MiniGameHostLib = {
   },
 
   MiniGame_AddShortcut: function () {
-    var t = MiniGameHost.tt();
-    if (!t || typeof t.addShortcut !== 'function') {
-      MiniGameHost.send('shortcut_add', 0, '当前客户端暂不支持添加桌面');
-      return;
-    }
-    try {
-      t.addShortcut({
-        success: function () {
-          MiniGameHost.send('shortcut_add', 1, '');
-        },
-        fail: function (err) {
-          MiniGameHost.send('shortcut_add', 0, (err && err.errMsg) || '添加桌面未完成');
-        }
-      });
-    } catch (e) {
-      MiniGameHost.send('shortcut_add', 0, String(e));
-    }
+    MiniGameHost.ensureInit();
+    MiniGameHost.doAddShortcut(false);
   },
 
   MiniGame_Login: function () {
@@ -797,6 +845,207 @@ var MiniGameHostLib = {
       img.src = url;
     } catch (e) {
       MiniGameHost.send('wx_avatar', 0, reqId + '|fallback');
+    }
+  },
+
+  MiniGame_InstallShare: function (titlePtr, imgUrlPtr, queryPtr) {
+    MiniGameHost.ensureInit();
+    var t = MiniGameHost.tt();
+    if (!t) return;
+    var title = UTF8ToString(titlePtr || 0) || '村口大战外星人！快来守村！';
+    var imgUrl = UTF8ToString(imgUrlPtr || 0) || '';
+    var query = UTF8ToString(queryPtr || 0) || '';
+    try {
+      if (typeof t.showShareMenu === 'function') {
+        t.showShareMenu({ withShareTicket: false });
+      }
+      if (typeof t.onShareAppMessage === 'function') {
+        t.onShareAppMessage(function () {
+          var cfg = { title: title, query: query };
+          if (imgUrl) cfg.imageUrl = imgUrl;
+          return cfg;
+        });
+      }
+    } catch (e) {}
+  },
+
+  MiniGame_ShareAppMessage: function (titlePtr, imgUrlPtr, queryPtr) {
+    MiniGameHost.ensureInit();
+    var t = MiniGameHost.tt();
+    if (!t || typeof t.shareAppMessage !== 'function') {
+      MiniGameHost.send('share_res', 0, 'no_api');
+      return;
+    }
+    var title = UTF8ToString(titlePtr || 0) || '村口大战外星人！快来守村！';
+    var imgUrl = UTF8ToString(imgUrlPtr || 0) || '';
+    var query = UTF8ToString(queryPtr || 0) || '';
+    try {
+      var opt = {
+        title: title,
+        query: query,
+        success: function () {
+          MiniGameHost.send('share_res', 1, '');
+        },
+        fail: function (err) {
+          MiniGameHost.send('share_res', 0, (err && err.errMsg) || 'share_fail');
+        }
+      };
+      if (imgUrl) opt.imageUrl = imgUrl;
+      t.shareAppMessage(opt);
+    } catch (e) {
+      MiniGameHost.send('share_res', 0, String(e));
+    }
+  },
+
+  MiniGame_SetClipboard: function (textPtr) {
+    var t = MiniGameHost.tt();
+    var text = UTF8ToString(textPtr || 0) || '';
+    if (!t || typeof t.setClipboardData !== 'function') {
+      MiniGameHost.send('clipboard_set', 0, 'no_api');
+      return;
+    }
+    try {
+      t.setClipboardData({
+        data: text,
+        success: function () {
+          MiniGameHost.send('clipboard_set', 1, '');
+        },
+        fail: function (err) {
+          MiniGameHost.send('clipboard_set', 0, (err && err.errMsg) || 'fail');
+        }
+      });
+    } catch (e) {
+      MiniGameHost.send('clipboard_set', 0, String(e));
+    }
+  },
+
+  MiniGame_GetClipboard: function () {
+    var t = MiniGameHost.tt();
+    if (!t || typeof t.getClipboardData !== 'function') {
+      MiniGameHost.send('clipboard_get', 0, '');
+      return;
+    }
+    try {
+      t.getClipboardData({
+        success: function (res) {
+          MiniGameHost.send('clipboard_get', 1, (res && res.data) ? String(res.data) : '');
+        },
+        fail: function () {
+          MiniGameHost.send('clipboard_get', 0, '');
+        }
+      });
+    } catch (e) {
+      MiniGameHost.send('clipboard_get', 0, '');
+    }
+  },
+
+  MiniGame_ShowKeyboard: function (valPtr, maxLen) {
+    var t = MiniGameHost.tt();
+    if (!t || typeof t.showKeyboard !== 'function') return;
+    var val = UTF8ToString(valPtr || 0) || '';
+    var lim = maxLen > 0 ? maxLen : 32;
+    try {
+      if (!MiniGameHost.kbHooked) {
+        MiniGameHost.kbHooked = true;
+        if (typeof t.onKeyboardInput === 'function') {
+          t.onKeyboardInput(function (r) {
+            MiniGameHost.send('kb_input', 1, (r && r.value != null) ? String(r.value) : '');
+          });
+        }
+        if (typeof t.onKeyboardConfirm === 'function') {
+          t.onKeyboardConfirm(function (r) {
+            MiniGameHost.send('kb_confirm', 1, (r && r.value != null) ? String(r.value) : '');
+          });
+        }
+        if (typeof t.onKeyboardComplete === 'function') {
+          t.onKeyboardComplete(function (r) {
+            MiniGameHost.send('kb_complete', 1, (r && r.value != null) ? String(r.value) : '');
+          });
+        }
+      }
+      t.showKeyboard({
+        defaultValue: val,
+        maxLength: lim,
+        multiple: false,
+        confirmHold: false,
+        confirmType: 'done'
+      });
+    } catch (e) {}
+  },
+
+  MiniGame_HideKeyboard: function () {
+    var t = MiniGameHost.tt();
+    if (!t || typeof t.hideKeyboard !== 'function') return;
+    try { t.hideKeyboard({}); } catch (e) {}
+  },
+
+  MiniGame_StartRecord: function (maxSec) {
+    var t = MiniGameHost.tt();
+    if (!t || typeof t.getGameRecorderManager !== 'function') return;
+    try {
+      if (!MiniGameHost.recorder) {
+        var rec = t.getGameRecorderManager();
+        if (rec && typeof rec.onStop === 'function') {
+          rec.onStop(function (res) {
+            var dur = Date.now() - (MiniGameHost.recordStartAt || 0);
+            MiniGameHost.lastVideoDurationMs = dur;
+            MiniGameHost.lastVideoPath = (res && res.videoPath) ? String(res.videoPath) : '';
+            var valid = !!MiniGameHost.lastVideoPath && dur >= 3000;
+            MiniGameHost.send('record_stop', valid ? 1 : 0, valid ? MiniGameHost.lastVideoPath : 'too_short');
+          });
+        }
+        MiniGameHost.recorder = rec;
+      }
+      MiniGameHost.lastVideoPath = '';
+      MiniGameHost.lastVideoDurationMs = 0;
+      MiniGameHost.recordStartAt = Date.now();
+      MiniGameHost.recorder.start({ duration: Math.max(10, Math.min(300, maxSec || 60)) });
+    } catch (e) {}
+  },
+
+  MiniGame_StopRecord: function () {
+    try {
+      if (MiniGameHost.recorder && typeof MiniGameHost.recorder.stop === 'function') {
+        MiniGameHost.recorder.stop();
+      }
+    } catch (e) {}
+  },
+
+  MiniGame_ShareVideo: function (titlePtr, topicsCsvPtr) {
+    var t = MiniGameHost.tt();
+    if (!t || typeof t.shareAppMessage !== 'function') {
+      MiniGameHost.send('video_share', 0, 'no_api');
+      return;
+    }
+    if (!MiniGameHost.lastVideoPath || (MiniGameHost.lastVideoDurationMs || 0) < 3000) {
+      MiniGameHost.send('video_share', 0, '录屏不足3秒，请多战斗几秒后再分享');
+      return;
+    }
+    var title = UTF8ToString(titlePtr || 0) || '村口大战外星人！这波守村操作太秀了！';
+    var csv = UTF8ToString(topicsCsvPtr || 0) || '村口大战外星人,抖音小游戏';
+    var topics = [];
+    var parts = csv.split(',');
+    for (var i = 0; i < parts.length; i++) {
+      var s = parts[i].trim();
+      if (s) topics.push(s);
+    }
+    try {
+      t.shareAppMessage({
+        channel: 'video',
+        title: title,
+        extra: {
+          videoPath: MiniGameHost.lastVideoPath,
+          videoTopics: topics
+        },
+        success: function () {
+          MiniGameHost.send('video_share', 1, '');
+        },
+        fail: function (err) {
+          MiniGameHost.send('video_share', 0, (err && err.errMsg) || 'video_share_fail');
+        }
+      });
+    } catch (e) {
+      MiniGameHost.send('video_share', 0, String(e));
     }
   }
 };

@@ -1,4 +1,4 @@
-#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR && !DOUYIN_MINIGAME
 #define LIANGSHAN_WX
 #endif
 using System;
@@ -90,7 +90,7 @@ namespace Liangshan
                         ? $"开发工具 + 经分授权（{scopeText}{credText}/{roleText}{tag}）"
                         : $"经分远程授权（{scopeText}{credText}/{roleText}{tag}）";
                 }
-                return "编辑器 / 微信开发者工具环境";
+                return DouyinBridge.IsDouyin ? "编辑器 / 抖音开发者工具环境" : "编辑器 / 微信开发者工具环境";
             }
         }
 

@@ -1,4 +1,4 @@
-#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR && !DOUYIN_MINIGAME
 #define LIANGSHAN_WX_AD
 #endif
 using System;
@@ -501,7 +501,7 @@ namespace Liangshan
                 Ui.Toast($"已达成「{Meta.PlayPassTierNames[idx]}」· {Meta.PlayPassBenefits[idx]}生效！", 240);
             }
             else if (playPassSkip)
-                Ui.Toast("尊享微信畅玩卡免广告权益 · 同步计入畅玩特权！", 220);
+                Ui.Toast(DouyinBridge.IsDouyin ? "尊享免广告畅玩权益 · 同步计入畅玩特权！" : "尊享微信畅玩卡免广告权益 · 同步计入畅玩特权！", 220);
             else if (afterBadge > beforeBadge)
                 Ui.Toast("已解锁今日观影豪礼宝箱！可前往「福利」领取", 230);
         }

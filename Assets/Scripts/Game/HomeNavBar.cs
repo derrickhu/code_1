@@ -1,4 +1,4 @@
-#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR && !DOUYIN_MINIGAME
 #define LIANGSHAN_WX_NAV
 #endif
 using System;
@@ -610,6 +610,7 @@ namespace Liangshan
         static void TriggerLightHaptic()
         {
             if (!Sfx.On || Application.isBatchMode) return;
+            if (DouyinBridge.IsDouyin) { DouyinBridge.VibrateShort("light"); return; }
 #if LIANGSHAN_WX_NAV
             try
             {

@@ -699,7 +699,7 @@ namespace Liangshan
                         : $"再夺 {Mathf.Max(1, prev.Stars - me.Stars + 1)} 星{goal}";
             }
             else
-                chaseTxt = WxProfile.HasNick ? Truncate(me.Name, 8) : "点右侧「授权头像」展示微信名片";
+                chaseTxt = WxProfile.HasNick ? Truncate(me.Name, 8) : (DouyinBridge.IsDouyin ? "点右侧「授权头像」展示抖音名片" : "点右侧「授权头像」展示微信名片");
 
             var chase = Ui.Label(meSlot, chaseTxt, 22, Pal.Hex("7C5526"),
                 new Vector2(20f, -24f), new Vector2(468, 32), TextAnchor.MiddleLeft, Fonts.Bold);

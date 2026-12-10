@@ -1,4 +1,4 @@
-#if !UNITY_EDITOR && (UNITY_WEBGL || UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME)
+#if !UNITY_EDITOR && (UNITY_WEBGL || UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || DOUYIN_MINIGAME)
 #define LIANGSHAN_JSLIB
 #endif
 using System;
@@ -52,6 +52,15 @@ namespace Liangshan
         [DllImport("__Internal")] static extern void MiniGame_RequestDyUserProfile();
         [DllImport("__Internal")] static extern int MiniGame_GetDeviceInfo(byte[] outBuf, int bufLen);
         [DllImport("__Internal")] static extern void MiniGame_WxLoadAvatar(string reqId, string url);
+        [DllImport("__Internal")] static extern void MiniGame_InstallShare(string title, string imgUrl, string query);
+        [DllImport("__Internal")] static extern void MiniGame_ShareAppMessage(string title, string imgUrl, string query);
+        [DllImport("__Internal")] static extern void MiniGame_SetClipboard(string text);
+        [DllImport("__Internal")] static extern void MiniGame_GetClipboard();
+        [DllImport("__Internal")] static extern void MiniGame_ShowKeyboard(string val, int maxLen);
+        [DllImport("__Internal")] static extern void MiniGame_HideKeyboard();
+        [DllImport("__Internal")] static extern void MiniGame_StartRecord(int maxSec);
+        [DllImport("__Internal")] static extern void MiniGame_StopRecord();
+        [DllImport("__Internal")] static extern void MiniGame_ShareVideo(string title, string topicsCsv);
 #endif
 
         [Serializable]
@@ -75,6 +84,13 @@ namespace Liangshan
         static Action<bool> _adClosed;
         static Action<string> _adError;
         static bool _adBusy;
+        static Action<bool> _shareCb;
+        static Action<bool> _clipSetCb;
+        static Action<string> _clipGetCb;
+        static Action<string> _kbChangedCb;
+        static Action<string> _kbConfirmCb;
+        static Action<bool, string> _videoShareCb;
+        public static bool HasRecordedVideo { get; private set; }
 
         static WxUserBtnAnchor _activeWxAnchor;
         static Action<WxUserPayload> _wxUserOk;
@@ -96,11 +112,16 @@ namespace Liangshan
         public static event Action AppHidden;
         public static event Action AppShown;
 
+        public static string HostDisplayName => IsDouyin ? "抖音" : "微信";
+
         public static bool IsDouyin
         {
             get
             {
                 if (ForceSimulateDouyin) return true;
+#if DOUYIN_MINIGAME && !UNITY_EDITOR
+                return true;
+#else
                 if (_host < 0)
                 {
 #if LIANGSHAN_JSLIB
@@ -111,6 +132,7 @@ namespace Liangshan
 #endif
                 }
                 return _host == 1;
+#endif
             }
         }
 
@@ -119,6 +141,9 @@ namespace Liangshan
             get
             {
                 if (ForceSimulateDouyin) return false;
+#if DOUYIN_MINIGAME && !UNITY_EDITOR
+                return false;
+#else
                 if (_host < 0)
                 {
 #if LIANGSHAN_JSLIB
@@ -129,6 +154,7 @@ namespace Liangshan
 #endif
                 }
                 return _host == 2;
+#endif
             }
         }
 
@@ -324,6 +350,152 @@ namespace Liangshan
 #if LIANGSHAN_JSLIB
             try { MiniGame_VibrateShort(type ?? "medium"); }
             catch (Exception) { }
+#endif
+        }
+
+        public static void InstallShare(string title, string imageUrl, string query)
+        {
+            if (!IsDouyin || Application.isEditor) return;
+            Init();
+#if LIANGSHAN_JSLIB
+            try { MiniGame_InstallShare(title ?? "", imageUrl ?? "", query ?? ""); }
+            catch (Exception) { }
+#endif
+        }
+
+        public static void ShareAppMessage(string title, string imageUrl, string query, Action<bool> done = null)
+        {
+            Init();
+            if (Application.isEditor)
+            {
+                GUIUtility.systemCopyBuffer = title ?? "";
+                done?.Invoke(true);
+                return;
+            }
+#if LIANGSHAN_JSLIB
+            _shareCb = done;
+            try { MiniGame_ShareAppMessage(title ?? "", imageUrl ?? "", query ?? ""); }
+            catch (Exception)
+            {
+                _shareCb = null;
+                done?.Invoke(false);
+            }
+#else
+            GUIUtility.systemCopyBuffer = title ?? "";
+            done?.Invoke(true);
+#endif
+        }
+
+        public static void SetClipboard(string text, Action<bool> done = null)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                done?.Invoke(false);
+                return;
+            }
+            if (Application.isEditor)
+            {
+                GUIUtility.systemCopyBuffer = text;
+                done?.Invoke(true);
+                return;
+            }
+            Init();
+#if LIANGSHAN_JSLIB
+            _clipSetCb = done;
+            try { MiniGame_SetClipboard(text); }
+            catch (Exception)
+            {
+                _clipSetCb = null;
+                done?.Invoke(false);
+            }
+#else
+            GUIUtility.systemCopyBuffer = text;
+            done?.Invoke(true);
+#endif
+        }
+
+        public static void GetClipboard(Action<string> done)
+        {
+            if (Application.isEditor)
+            {
+                done?.Invoke(GUIUtility.systemCopyBuffer ?? "");
+                return;
+            }
+            Init();
+#if LIANGSHAN_JSLIB
+            _clipGetCb = done;
+            try { MiniGame_GetClipboard(); }
+            catch (Exception)
+            {
+                _clipGetCb = null;
+                done?.Invoke("");
+            }
+#else
+            done?.Invoke(GUIUtility.systemCopyBuffer ?? "");
+#endif
+        }
+
+        public static void ShowKeyboard(string current, int maxLen, Action<string> onChanged, Action<string> onConfirm)
+        {
+            if (!IsDouyin || Application.isEditor) return;
+            Init();
+            _kbChangedCb = onChanged;
+            _kbConfirmCb = onConfirm;
+#if LIANGSHAN_JSLIB
+            try { MiniGame_ShowKeyboard(current ?? "", Mathf.Max(4, maxLen)); }
+            catch (Exception) { HideKeyboard(); }
+#endif
+        }
+
+        public static void HideKeyboard()
+        {
+            _kbChangedCb = null;
+            _kbConfirmCb = null;
+            if (Application.isEditor) return;
+#if LIANGSHAN_JSLIB
+            try { MiniGame_HideKeyboard(); }
+            catch (Exception) { }
+#endif
+        }
+
+        public static void StartRecord(int maxSec = 60)
+        {
+            HasRecordedVideo = false;
+            if (!IsDouyin || Application.isEditor) return;
+            Init();
+#if LIANGSHAN_JSLIB
+            try { MiniGame_StartRecord(maxSec); }
+            catch (Exception) { }
+#endif
+        }
+
+        public static void StopRecord()
+        {
+            if (!IsDouyin || Application.isEditor) return;
+#if LIANGSHAN_JSLIB
+            try { MiniGame_StopRecord(); }
+            catch (Exception) { }
+#endif
+        }
+
+        public static void ShareRecordedVideo(string title, string topicsCsv = "村口大战外星人,抖音小游戏", Action<bool, string> done = null)
+        {
+            if (Application.isEditor)
+            {
+                done?.Invoke(false, "editor");
+                return;
+            }
+            Init();
+#if LIANGSHAN_JSLIB
+            _videoShareCb = done;
+            try { MiniGame_ShareVideo(title ?? "", topicsCsv ?? ""); }
+            catch (Exception e)
+            {
+                _videoShareCb = null;
+                done?.Invoke(false, e.Message);
+            }
+#else
+            done?.Invoke(false, "not_douyin");
 #endif
         }
 
@@ -825,6 +997,59 @@ namespace Liangshan
                         catch (Exception) { }
                     }
                     cb?.Invoke(null);
+                    break;
+                }
+                case "share_res":
+                {
+                    var cb = _shareCb;
+                    _shareCb = null;
+                    cb?.Invoke(m.ok == 1);
+                    break;
+                }
+                case "clipboard_set":
+                {
+                    var cb = _clipSetCb;
+                    _clipSetCb = null;
+                    cb?.Invoke(m.ok == 1);
+                    break;
+                }
+                case "clipboard_get":
+                {
+                    var cb = _clipGetCb;
+                    _clipGetCb = null;
+                    cb?.Invoke(m.ok == 1 ? (m.data ?? "") : "");
+                    break;
+                }
+                case "kb_input":
+                    _kbChangedCb?.Invoke(m.data ?? "");
+                    break;
+                case "kb_confirm":
+                {
+                    string v = m.data ?? "";
+                    var ch = _kbChangedCb;
+                    var cf = _kbConfirmCb;
+                    HideKeyboard();
+                    ch?.Invoke(v);
+                    cf?.Invoke(v);
+                    break;
+                }
+                case "kb_complete":
+                {
+                    string v = m.data ?? "";
+                    var ch = _kbChangedCb;
+                    HideKeyboard();
+                    if (!string.IsNullOrEmpty(v)) ch?.Invoke(v);
+                    break;
+                }
+                case "record_stop":
+                    HasRecordedVideo = m.ok == 1;
+                    StateChanged?.Invoke();
+                    break;
+                case "video_share":
+                {
+                    var cb = _videoShareCb;
+                    _videoShareCb = null;
+                    cb?.Invoke(m.ok == 1, m.data ?? "");
                     break;
                 }
             }

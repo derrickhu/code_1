@@ -51,7 +51,7 @@ namespace Liangshan
         {
             get
             {
-#if (UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || UNITY_MINIGAME || WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#if (UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || UNITY_MINIGAME || WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR && !DOUYIN_MINIGAME
                 return !DouyinBridge.IsDouyin;
 #else
                 return false;

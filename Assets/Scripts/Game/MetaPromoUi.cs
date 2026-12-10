@@ -143,7 +143,7 @@ namespace Liangshan
             {
                 if (!ok)
                 {
-                    Ui.Toast("分享给微信好友后即可领每日好礼", 210f);
+                    Ui.Toast(DouyinBridge.IsDouyin ? "分享给抖音好友后即可领每日好礼" : "分享给微信好友后即可领每日好礼", 210f);
                     return;
                 }
                 var rw = Meta.ClaimShareBragReward(S, Profile.Today);

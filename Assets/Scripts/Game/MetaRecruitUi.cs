@@ -2246,6 +2246,7 @@ namespace Liangshan
                 DouyinBridge.VibrateShort(type);
                 return;
             }
+#if !DOUYIN_MINIGAME
             try
             {
                 var wx = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX");
@@ -2259,6 +2260,7 @@ namespace Liangshan
                 wx.GetMethod("VibrateShort", new[] { optT })?.Invoke(null, new[] { opt });
             }
             catch (Exception) { }
+#endif
         }
 
         static List<MergedPull> MergePulls(List<Pull> pulls)

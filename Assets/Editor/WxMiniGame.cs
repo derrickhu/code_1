@@ -28,6 +28,8 @@ namespace Liangshan.EditorTools
             {
                 ActivateWeChat();
                 EnsureConfig();
+                ApplyLoadingCover("--prepare-only");
+                AssetDatabase.Refresh();
                 long packs = ArtPacks.Build(EditorUserBuildSettings.activeBuildTarget);
                 Debug.Log($"[微信] 图包 {packs / 1048576f:0.0} MB。首包和图包都在 CDN：导出后跑 node tools/upload_cdn.mjs。");
                 Debug.Log("[微信] 开始转换，第一次编 WASM 要比较久。");
@@ -68,14 +70,16 @@ namespace Liangshan.EditorTools
             AssetDatabase.SaveAssets();
         }
 
-        /// <summary>微信默认封面是橙色进度页。导出后换成首页底图，印上游戏名和健康游戏忠告。</summary>
-        static void ApplyLoadingCover()
+        /// <summary>调用工作室统一 Loading 封面合成脚本（loading-cover.json → compose_loading_cover.py）。</summary>
+        static void ApplyLoadingCover(string extraArg = "")
         {
             string script = Path.Combine(ProjectRoot, "tools", "wechat_loading_cover.py");
+            string args = string.IsNullOrEmpty(extraArg) ? "\"" + script + "\"" : "\"" + script + "\" " + extraArg;
+            string py = File.Exists("/usr/bin/python3") ? "/usr/bin/python3" : "python3";
             var psi = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = "python3",
-                Arguments = "\"" + script + "\"",
+                FileName = py,
+                Arguments = args,
                 WorkingDirectory = ProjectRoot,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -88,7 +92,7 @@ namespace Liangshan.EditorTools
                 p.WaitForExit();
                 if (!string.IsNullOrEmpty(stdout)) Debug.Log("[微信] " + stdout.Trim());
                 if (p.ExitCode != 0)
-                    Debug.LogError("[微信] 启动封面没换上：" + stderr);
+                    throw new Exception($"启动封面合成失败 (exit {p.ExitCode}): {stderr}");
             }
         }
 

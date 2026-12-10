@@ -188,6 +188,7 @@ namespace Liangshan
         static bool WxSafe(out float top, out float bottom)
         {
             top = bottom = 0f;
+#if !DOUYIN_MINIGAME
             var wx = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX");
             if (wx == null) return false;
             var get = wx.GetMethod("GetWindowInfo", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
@@ -217,6 +218,9 @@ namespace Liangshan
                 catch (Exception) { }
             }
             return top > 0.5f || bottom > 0.5f;
+#else
+            return false;
+#endif
         }
 
         static object Member(object o, string name)

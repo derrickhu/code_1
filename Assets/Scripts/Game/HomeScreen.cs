@@ -369,7 +369,7 @@ namespace Liangshan
                 // v1.2.0 B3 呼吸感精简：左右双翼严格收口至 <=3 枚高信号大钮（签到与守村宴收纳至「福利」统一弹窗底页签，排行榜坐镇村委 C 位）
                 float colY = 264 + sp * 0.04f;
                 float colStep = 136 + sp * 0.025f;
-                bool welDot = Meta.WelfareTotalBadge(S, day, WxProfile.IsFromRevisitShortcut) > 0 || Meta.CanSign(S, day) || MealBadge();
+                bool welDot = Meta.WelfareTotalBadge(S, day, !DouyinBridge.IsDouyin && WxProfile.IsFromRevisitShortcut) > 0 || Meta.CanSign(S, day) || MealBadge();
                 bool showLeftMid = (DouyinBridge.IsDouyin && DouyinBridge.SidebarSupported) || (showSocial && !DouyinBridge.IsDouyin);
                 int leftCnt = showLeftMid ? 3 : 2;
                 SideDock(-468, colY, colStep, leftCnt);

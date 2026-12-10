@@ -1544,13 +1544,26 @@ namespace Liangshan
             {
                 RectTransform auth = null;
                 Action<string, string, string> onGot = (n, a, e) => OnWxProfile(layer, modal, auth, n, a, e);
+                Action<DouyinBridge.WxUserPayload> onDyOk = u =>
+                {
+                    RankService.ApplyWeChatUser(u);
+                    Ui.Toast("已使用抖音昵称和头像", 200f);
+                    if (layer) Settings(layer);
+                };
+                Action<string> onDyFail = _ => Ui.Toast("授权已取消或暂不可用", 200f);
                 auth = Ui.Btn(card.transform, "授权", new Vector2(132, 68), new Vector2(310, 42), Pal.Azure, () =>
                 {
-                    WxProfile.RequestFromTap(modal, auth, onGot);
+                    if (DouyinBridge.IsDouyin)
+                        DouyinBridge.RequestDouyinUserProfile(onDyOk, onDyFail);
+                    else
+                        WxProfile.RequestFromTap(modal, auth, onGot);
                 }, 30);
                 auth.name = "wxAuth";
-                // 设置页一打开就按隐私状态预铺透明微信原生授权按钮，点一次「授权」即可直接弹出微信头像昵称授权框。
-                WxProfile.Attach(modal, auth, onGot);
+                if (DouyinBridge.IsDouyin)
+                    DouyinBridge.BindDouyinUserProfileGesture(auth, onDyOk, onDyFail);
+                else
+                    // 设置页一打开就按隐私状态预铺透明微信原生授权按钮，点一次「授权」即可直接弹出微信头像昵称授权框。
+                    WxProfile.Attach(modal, auth, onGot);
             }
             Ui.Btn(card.transform, "复制", new Vector2(132, 68), new Vector2(310, -40), Pal.Hex("3A6E98"), () =>
             {
@@ -1569,7 +1582,7 @@ namespace Liangshan
                     return;
                 }
                 WxProfile.CopyText(_playerId, () => Ui.Toast("复制失败", 180f));
-                if (!WxProfile.CanAsk) Ui.Toast("已复制玩家 ID", 180f);
+                if (!WxProfile.CanAsk && !DouyinBridge.IsDouyin) Ui.Toast("已复制玩家 ID", 180f);
             }, 30);
 
             var stage = Defs.Level(S.Selected);
@@ -1698,7 +1711,10 @@ namespace Liangshan
                 : "统一ID: " + unionId;
             var unionLabel = Ui.Label(infoCard.transform, unionText, 21, string.IsNullOrEmpty(unionId) ? WarmSub : Pal.Hex("2D7A4D"), new Vector2(0, -32), new Vector2(720, 46), TextAnchor.MiddleLeft, Fonts.Bold);
             unionLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var clubLabel = Fit(Ui.Label(infoCard.transform, "游戏圈诊断: " + GameClubWatcher.LastDiag, 20, WarmSub, new Vector2(0, -96), new Vector2(720, 40), TextAnchor.MiddleLeft, Fonts.Bold), 16);
+            string diagLine = DouyinBridge.IsDouyin
+                ? $"抖音状态: 侧边栏={(DouyinBridge.LaunchedFromSidebar ? "是" : "否")} 桌面={(DouyinBridge.ShortcutAdded ? "已加" : "未加")}"
+                : "游戏圈诊断: " + GameClubWatcher.LastDiag;
+            var clubLabel = Fit(Ui.Label(infoCard.transform, diagLine, 20, WarmSub, new Vector2(0, -96), new Vector2(720, 40), TextAnchor.MiddleLeft, Fonts.Bold), 16);
             clubLabel.verticalOverflow = VerticalWrapMode.Truncate;
 
             Ui.Btn(p, "复制 ID", new Vector2(228, 84), new Vector2(-258, -242), Pal.Hex("3A6E98"), () =>
@@ -1710,7 +1726,7 @@ namespace Liangshan
                     return;
                 }
                 WxProfile.CopyText(target, () => Ui.Toast("复制失败", 180f));
-                if (!WxProfile.CanAsk) Ui.Toast("已复制玩家 ID", 180f);
+                if (!WxProfile.CanAsk && !DouyinBridge.IsDouyin) Ui.Toast("已复制玩家 ID", 180f);
             }, 28);
 
             Ui.Btn(p, string.IsNullOrEmpty(unionId) ? "复制短码" : "复制统一ID", new Vector2(246, 84), new Vector2(0, -242), Pal.Azure, () =>
@@ -1722,7 +1738,7 @@ namespace Liangshan
                     return;
                 }
                 WxProfile.CopyText(target, () => Ui.Toast("复制失败", 180f));
-                if (!WxProfile.CanAsk) Ui.Toast(string.IsNullOrEmpty(unionId) ? "已复制玩家短码" : "已复制统一ID", 180f);
+                if (!WxProfile.CanAsk && !DouyinBridge.IsDouyin) Ui.Toast(string.IsNullOrEmpty(unionId) ? "已复制玩家短码" : "已复制统一ID", 180f);
             }, 26);
 
             Ui.Btn(p, "刷新状态", new Vector2(228, 84), new Vector2(258, -242), Pal.Hex("2D7A4D"), () =>

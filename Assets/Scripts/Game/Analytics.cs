@@ -344,7 +344,7 @@ namespace Liangshan
         {
             if (DouyinBridge.IsDouyin) return "douyin";
             if (DouyinBridge.IsWeChat) return "wechat";
-#if UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !DOUYIN_MINIGAME
             return "wechat";
 #elif MINIGAME_SUBPLATFORM_DOUYIN || DOUYIN_MINIGAME
             return "douyin";

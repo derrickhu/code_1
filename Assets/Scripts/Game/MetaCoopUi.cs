@@ -47,7 +47,7 @@ namespace Liangshan
                 string shareTitle = "波波大帝打上山了！借兄弟的满级武教练顶 2 分钟，邻村驰援赢装备箱！";
                 WxProfile.SharePromo("coop_call", shareTitle, Meta.ShareBragCreativeId, false, ok =>
                 {
-                    if (!ok) { Ui.Toast("转发给微信好友即可呼叫兄台助战！", 200f); return; }
+                    if (!ok) { Ui.Toast(DouyinBridge.IsDouyin ? "转发给抖音好友即可呼叫老乡助战！" : "转发给微信好友即可呼叫老乡助战！", 200f); return; }
                     Ui.Toast("已发出守村帖，快挑选一位兄台王牌立即开战！", 210f);
                 });
             }, 28);

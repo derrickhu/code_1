@@ -1,4 +1,4 @@
-#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR && !DOUYIN_MINIGAME
 #define LIANGSHAN_WX
 #endif
 using System;
@@ -513,18 +513,27 @@ namespace Liangshan
             brand = "";
             model = "";
             system = "";
-#if LIANGSHAN_WX
-            try
+            if (DouyinBridge.IsDouyin && DouyinBridge.TryGetDeviceInfo(out string dBrand, out string dModel, out string dSys, out _))
             {
-                var info = WeChatWASM.WX.GetDeviceInfo();
-                if (info != null)
-                {
-                    brand = (info.brand ?? "").Trim();
-                    model = (info.model ?? "").Trim();
-                    system = (info.system ?? "").Trim();
-                }
+                brand = (dBrand ?? "").Trim();
+                model = (dModel ?? "").Trim();
+                system = (dSys ?? "").Trim();
             }
-            catch (Exception) { }
+#if LIANGSHAN_WX
+            else
+            {
+                try
+                {
+                    var info = WeChatWASM.WX.GetDeviceInfo();
+                    if (info != null)
+                    {
+                        brand = (info.brand ?? "").Trim();
+                        model = (info.model ?? "").Trim();
+                        system = (info.system ?? "").Trim();
+                    }
+                }
+                catch (Exception) { }
+            }
 #endif
 
             if (string.IsNullOrEmpty(model)) model = UnityEngine.SystemInfo.deviceModel ?? "";
@@ -543,9 +552,10 @@ namespace Liangshan
 
         static string DetectPlatform()
         {
-#if UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN
+            if (DouyinBridge.IsDouyin) return "douyin";
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !DOUYIN_MINIGAME
             return "wechat";
-#elif MINIGAME_SUBPLATFORM_DOUYIN
+#elif MINIGAME_SUBPLATFORM_DOUYIN || DOUYIN_MINIGAME
             return "douyin";
 #else
             return "h5";

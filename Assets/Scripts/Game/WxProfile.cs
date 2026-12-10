@@ -1,4 +1,4 @@
-#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR && !DOUYIN_MINIGAME
 #define LIANGSHAN_WX
 #endif
 using System;
@@ -60,6 +60,9 @@ namespace Liangshan
 
         public static string ShareBragImageUrl => CloudConfig.AssetCdn + "/StreamingAssets/share/share_brag.jpg";
         public static string ShareReviveImageUrl => CloudConfig.AssetCdn + "/StreamingAssets/share/share_revive.jpg";
+        public static string ShareDouyinImageUrl => CloudConfig.AssetCdn + "/StreamingAssets/share/share_dy_612x489.jpg";
+        static string PickShareImage(bool useReviveCard) =>
+            DouyinBridge.IsDouyin ? ShareDouyinImageUrl : (useReviveCard ? ShareReviveImageUrl : ShareBragImageUrl);
 
         /// <summary>当前会话识别到的微信启动/切前台场景值（如 1089 聊天下拉、1104 我的小程序、1023 桌面图标）。</summary>
         public static int LaunchScene { get; private set; }
@@ -92,7 +95,6 @@ namespace Liangshan
         {
             if (_launchSceneHooked) return;
             _launchSceneHooked = true;
-#if LIANGSHAN_WX
             if (DouyinBridge.IsDouyin)
             {
                 DouyinBridge.AppShown += () =>
@@ -107,6 +109,7 @@ namespace Liangshan
                 };
                 return;
             }
+#if LIANGSHAN_WX
             try
             {
                 var opt = WX.GetLaunchOptionsSync();
@@ -173,8 +176,14 @@ namespace Liangshan
             if (_shareInstalled) return;
             _shareInstalled = true;
             EnsureShareReturnHook();
+            if (DouyinBridge.IsDouyin)
+            {
+                string title = DefaultShareTitles[UnityEngine.Random.Range(0, DefaultShareTitles.Length)];
+                string query = Meta.BuildShareQuery(CurrentInviterId(), "menu_share", Meta.ShareBragCreativeId);
+                DouyinBridge.InstallShare(title, ShareDouyinImageUrl, query);
+                return;
+            }
 #if LIANGSHAN_WX
-            if (DouyinBridge.IsDouyin) return;
             try
             {
                 WX.ShowShareMenu(new ShowShareMenuOption
@@ -223,6 +232,16 @@ namespace Liangshan
                 ["campaign_id"] = Meta.ShareCampaignId,
             });
             Analytics.Flush();
+            if (DouyinBridge.IsDouyin)
+            {
+                string img = captureScreen ? "" : ShareDouyinImageUrl;
+                DouyinBridge.ShareAppMessage(msg, img, BuildShareQuery(sc), ok =>
+                {
+                    if (ok) onShared?.Invoke();
+                    else Ui.Toast("分享给抖音好友后即可领取好礼", 220f);
+                });
+                return;
+            }
 #if LIANGSHAN_WX
             try
             {
@@ -239,7 +258,7 @@ namespace Liangshan
             {
                 _pendingShareReward = null;
                 Debug.LogWarning("[WxShare] shareWithReward failed: " + e.Message);
-                Ui.Toast("拉起微信分享失败，请稍后再试", 220f);
+                Ui.Toast($"拉起{DouyinBridge.HostDisplayName}分享失败，请稍后再试", 220f);
             }
 #else
             GUIUtility.systemCopyBuffer = msg;
@@ -247,7 +266,7 @@ namespace Liangshan
 #endif
         }
 
-        /// <summary>主动拉起微信分享（不传 imageUrl 时微信自动截取当前排行榜实时画面作为 5:4 战绩图，补齐标准归因 query）。</summary>
+        /// <summary>主动拉起分享（微信不传 imageUrl 自动截取实时排行榜画面，抖音走原生 tt.shareAppMessage）。</summary>
         public static void ShareRank(string title)
         {
             string msg = string.IsNullOrEmpty(title) ? DefaultShareTitles[0] : title;
@@ -258,6 +277,14 @@ namespace Liangshan
                 ["campaign_id"] = Meta.ShareCampaignId,
             });
             Analytics.Flush();
+            if (DouyinBridge.IsDouyin)
+            {
+                DouyinBridge.ShareAppMessage(msg, ShareDouyinImageUrl, query, ok =>
+                {
+                    if (!ok) Ui.Toast("已取消分享，也可点右上角「···」转发给好友", 220f);
+                });
+                return;
+            }
 #if LIANGSHAN_WX
             try
             {
@@ -270,11 +297,11 @@ namespace Liangshan
             catch (Exception e)
             {
                 Debug.LogWarning("[WxShare] shareRank failed: " + e.Message);
-                Ui.Toast("拉起微信分享失败，请用右上角「···」转发", 220f);
+                Ui.Toast($"拉起{DouyinBridge.HostDisplayName}分享失败，请用右上角「···」转发", 220f);
             }
 #else
             GUIUtility.systemCopyBuffer = msg;
-            Ui.Toast("已复制战绩分享文案（手机微信可直接转发截图）", 220f);
+            Ui.Toast($"已复制战绩分享文案（手机{DouyinBridge.HostDisplayName}可直接转发截图）", 220f);
 #endif
         }
 
@@ -290,7 +317,7 @@ namespace Liangshan
                 ? (useReviveCard ? Meta.ShareReviveCreativeId : Meta.ShareBragCreativeId)
                 : creativeId;
             string msg = string.IsNullOrEmpty(customTitle) ? DefaultShareTitles[0] : customTitle;
-            string img = useReviveCard ? ShareReviveImageUrl : ShareBragImageUrl;
+            string img = PickShareImage(useReviveCard);
             string query = Meta.BuildShareQuery(CurrentInviterId(), sc, cid);
 
             Analytics.Share(sc, new Dictionary<string, object>
@@ -300,6 +327,11 @@ namespace Liangshan
             });
             Analytics.Flush();
 
+            if (DouyinBridge.IsDouyin)
+            {
+                DouyinBridge.ShareAppMessage(msg, img, query, ok => onReturn?.Invoke(ok));
+                return;
+            }
 #if LIANGSHAN_WX
             _sharePendingScene = sc;
             _shareStartedAt = Time.realtimeSinceStartup;
@@ -317,7 +349,7 @@ namespace Liangshan
             {
                 Debug.LogWarning("[WxShare] sharePromo failed: " + e.Message);
                 _shareReturnCb = null;
-                Ui.Toast("拉起微信分享失败，请稍后重试", 220f);
+                Ui.Toast($"拉起{DouyinBridge.HostDisplayName}分享失败，请稍后重试", 220f);
                 onReturn?.Invoke(false);
             }
 #else
@@ -329,6 +361,11 @@ namespace Liangshan
         /// <summary>读取系统剪贴板（口令兑换页一键粘贴使用）。</summary>
         public static void ReadClipboard(Action<string> done)
         {
+            if (DouyinBridge.IsDouyin)
+            {
+                DouyinBridge.GetClipboard(done);
+                return;
+            }
 #if LIANGSHAN_WX
             try
             {
@@ -354,9 +391,14 @@ namespace Liangshan
         static Action<OnKeyboardInputListenerResult> _kbCompleteCb;
 #endif
 
-        /// <summary>微信端拉起原生软键盘编辑口令码，实时回填输入框并支持一键完成。</summary>
+        /// <summary>小游戏端拉起原生软键盘编辑口令码，实时回填输入框并支持一键完成。</summary>
         public static void OpenWxKeyboard(string current, int maxLen, Action<string> onChanged, Action<string> onConfirm)
         {
+            if (DouyinBridge.IsDouyin)
+            {
+                DouyinBridge.ShowKeyboard(current, maxLen, onChanged, onConfirm);
+                return;
+            }
 #if LIANGSHAN_WX
             CloseWxKeyboard();
             _kbInputCb = r => onChanged?.Invoke(r != null ? (r.value ?? "") : "");
@@ -396,6 +438,11 @@ namespace Liangshan
 
         public static void CloseWxKeyboard()
         {
+            if (DouyinBridge.IsDouyin)
+            {
+                DouyinBridge.HideKeyboard();
+                return;
+            }
 #if LIANGSHAN_WX
             try
             {
@@ -408,12 +455,21 @@ namespace Liangshan
 #endif
         }
 
-        /// <summary>复制到系统剪贴板。微信里 Unity 的内部剪贴板到不了聊天窗口，必须走 wx.setClipboardData。成功时微信自己弹「内容已复制」。</summary>
+        /// <summary>复制到系统剪贴板。微信/抖音里必须走原生 setClipboardData。</summary>
         public static void CopyText(string text, Action failed)
         {
             if (string.IsNullOrEmpty(text))
             {
                 failed?.Invoke();
+                return;
+            }
+            if (DouyinBridge.IsDouyin)
+            {
+                DouyinBridge.SetClipboard(text, ok =>
+                {
+                    if (ok) Ui.Toast("已复制到剪贴板", 180f);
+                    else failed?.Invoke();
+                });
                 return;
             }
 #if LIANGSHAN_WX
@@ -685,7 +741,7 @@ namespace Liangshan
         {
             if (!CanAsk)
             {
-                Ui.Toast("请在手机微信里点授权", 200f);
+                Ui.Toast($"请在手机{DouyinBridge.HostDisplayName}里点授权", 200f);
                 return;
             }
             if (!modal || !hit || HasNick) return;
@@ -717,16 +773,17 @@ namespace Liangshan
         /// <summary>昵称可用就记下并上报。拒绝「微信用户」这种空授权。</summary>
         public static bool Take(string nick, string avatar, string err, Action retry, Action<string, string> recovered = null)
         {
+            string host = DouyinBridge.HostDisplayName;
             if (Remember(nick, avatar))
             {
                 Hide();
-                Ui.Toast("已使用微信昵称和头像", 200f);
+                Ui.Toast($"已使用{host}昵称和头像", 200f);
                 return true;
             }
             Hide();
             if (Denied(err))
             {
-                AskOpenSetting("需要你的微信昵称和头像。可以在设置里打开「用户信息」，回来后再点一次授权。", ok =>
+                AskOpenSetting($"需要你的{host}昵称和头像。可以在设置里打开「用户信息」，回来后再点一次授权。", ok =>
                 {
                     if (!ok) return;
                     TryFetchAuthorizedProfile((n2, a2) =>
@@ -742,10 +799,10 @@ namespace Liangshan
                 return false;
             }
 #if LIANGSHAN_WX
-            Ui.Toast(nick == "微信用户" ? "请先在微信里设置昵称和头像" : "没拿到微信昵称，再点一次", 220f);
+            Ui.Toast(nick == "微信用户" ? $"请先在{host}里设置昵称和头像" : $"没拿到{host}昵称，再点一次", 220f);
             retry?.Invoke();
 #else
-            Ui.Toast("请在手机微信里点授权", 200f);
+            Ui.Toast($"请在手机{host}里点授权", 200f);
 #endif
             return false;
         }

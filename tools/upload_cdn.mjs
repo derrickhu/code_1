@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * 村口大战外星人：把微信导出的资源传到云存储。
- * StreamingAssets（图包 art/、曲子 Music/）→ cunkou/StreamingAssets
- * 首包 {md5}.webgl.data.unityweb.bin.txt → cunkou/ 根上，和 game.js 的 DATA_CDN 拼在一起。
- * 做法照搬 xiaochu2/scripts/upload_cdn.js：COS 签名 PUT，按远端 manifest.json 里的 sha1 比对只传变了的文件。
+ * 村口大战外星人（code_1）全渠道唯一共享 CDN 增量上传脚本（严格遵循 One Game = One CDN 铁律）：
+ *   - 同时扫描微信 (wechat-minigame/webgl/) 与抖音 (douyin-minigame/webgl/ & douyin-minigame/tt-minigame/)
+ *     全部 MD5 首包 (*.webgl.data.unityweb.bin.{txt,br} / *.data.unityweb.bin.{txt,br})
+ *     → 共存于 cunkou/ 根目录（按内容 MD5 哈希文件名天然隔离、互不覆盖）
+ *   - 共享 StreamingAssets（图包 art/、曲子 Music/、分享图 share/）→ cunkou/StreamingAssets/（全渠道只传一份）
+ *   - 上传完成后强制校验所有本次首包 CDN URL 返回 HTTP 200
  *
+ * 用法：
  *   node tools/upload_cdn.mjs --dry-run   只列出要传什么
- *   node tools/upload_cdn.mjs             增量上传
+ *   node tools/upload_cdn.mjs             增量上传（微信 + 抖音共享）
  *   node tools/upload_cdn.mjs --force     全量重传
  *   node tools/upload_cdn.mjs --prune     顺带删掉远端本地已没有的文件（默认保留，老版本客户端还要用）
  *
- * 密钥：tools/.cdn_secret（已 gitignore），没有就读 xiaochu2/scripts/.cdn_secret（同一个云开发环境共用一对）。
- *   TENCENTCLOUD_SECRET_ID=...
- *   TENCENTCLOUD_SECRET_KEY=...
- *   TENCENTCLOUD_REGION=ap-shanghai   （可选，不填自动查）
+ * 密钥：tools/.cdn_secret（已 gitignore），没有就读 scripts/.cdn_secret 或 ../xiaochu2/scripts/.cdn_secret。
  */
 import fs from 'fs';
 import path from 'path';
@@ -22,8 +22,16 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const LOCAL = path.join(ROOT, 'wechat-minigame', 'webgl', 'StreamingAssets');
-const WEBGL = path.join(ROOT, 'wechat-minigame', 'webgl');
+const STREAMING_CANDIDATES = [
+  path.join(ROOT, 'Assets', 'StreamingAssets'),
+  path.join(ROOT, 'wechat-minigame', 'webgl', 'StreamingAssets'),
+  path.join(ROOT, 'douyin-minigame', 'webgl', 'StreamingAssets'),
+];
+const WEBGL_DIRS = [
+  { channel: 'wx', dir: path.join(ROOT, 'wechat-minigame', 'webgl') },
+  { channel: 'dy', dir: path.join(ROOT, 'douyin-minigame', 'webgl') },
+  { channel: 'dy', dir: path.join(ROOT, 'douyin-minigame', 'tt-minigame') },
+];
 const BUCKET = '726f-rosa-env-d7grf78r5dbd37323-1414200063';
 const BASE_URL = `https://${BUCKET}.tcb.qcloud.la`;
 const PREFIX = 'cunkou/StreamingAssets';
@@ -44,9 +52,12 @@ function readEnvFile(file) {
 }
 
 function loadSecret() {
-  const own = path.join(ROOT, 'tools', '.cdn_secret');
-  const shared = path.join(ROOT, '..', 'xiaochu2', 'scripts', '.cdn_secret');
-  const file = fs.existsSync(own) ? own : shared;
+  const candidates = [
+    path.join(ROOT, 'tools', '.cdn_secret'),
+    path.join(ROOT, 'scripts', '.cdn_secret'),
+    path.join(ROOT, '..', 'xiaochu2', 'scripts', '.cdn_secret'),
+  ];
+  const file = candidates.find((p) => fs.existsSync(p)) || candidates[0];
   const env = { ...readEnvFile(file), ...process.env };
   return { id: env.TENCENTCLOUD_SECRET_ID || '', key: env.TENCENTCLOUD_SECRET_KEY || '', region: env.TENCENTCLOUD_REGION || '', file };
 }
@@ -120,20 +131,30 @@ function contentType(file) {
   return 'application/octet-stream';
 }
 
-function scan() {
+function scanStreamingAssets() {
   const files = {};
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) walk(full);
-      else if (!e.name.startsWith('.') && !e.name.endsWith('.meta') && !e.name.endsWith('.manifest')) {
-        const buf = fs.readFileSync(full);
-        files[path.relative(LOCAL, full).split(path.sep).join('/')] = { hash: sha1Hex(buf), size: buf.length, local: full };
+  const usedDirs = [];
+  for (const baseDir of STREAMING_CANDIDATES) {
+    if (!fs.existsSync(baseDir)) continue;
+    usedDirs.push(path.relative(ROOT, baseDir));
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (!e.name.startsWith('.') && !e.name.endsWith('.meta') && !e.name.endsWith('.manifest')) {
+          const rel = path.relative(baseDir, full).split(path.sep).join('/');
+          const stat = fs.statSync(full);
+          const prev = files[rel];
+          if (!prev || stat.mtimeMs >= prev.mtimeMs) {
+            const buf = fs.readFileSync(full);
+            files[rel] = { hash: sha1Hex(buf), size: buf.length, local: full, mtimeMs: stat.mtimeMs };
+          }
+        }
       }
-    }
-  };
-  walk(LOCAL);
-  return files;
+    };
+    walk(baseDir);
+  }
+  return { files, usedDirs };
 }
 
 async function remoteManifest() {
@@ -164,14 +185,19 @@ async function pool(tasks, n) {
 const mb = (b) => `${(b / 1048576).toFixed(2)} MB`;
 
 function scanDataPacks() {
-  if (!fs.existsSync(WEBGL)) return [];
-  return fs.readdirSync(WEBGL)
-    .filter((name) => /\.webgl\.data\.unityweb\.bin\.(txt|br)$/.test(name))
-    .map((name) => {
-      const local = path.join(WEBGL, name);
+  const seen = new Map();
+  for (const entry of WEBGL_DIRS) {
+    if (!fs.existsSync(entry.dir)) continue;
+    for (const name of fs.readdirSync(entry.dir)) {
+      if (!/(\.webgl)?\.data\.unityweb(\.bin)?\.(txt|br)$/.test(name)) continue;
+      const local = path.join(entry.dir, name);
+      if (!fs.statSync(local).isFile()) continue;
+      if (seen.has(name)) continue;
       const buf = fs.readFileSync(local);
-      return { name, local, hash: sha1Hex(buf), size: buf.length };
-    });
+      seen.set(name, { name, local, channel: entry.channel, hash: sha1Hex(buf), size: buf.length });
+    }
+  }
+  return [...seen.values()];
 }
 
 async function dataManifest() {
@@ -186,11 +212,17 @@ async function dataManifest() {
   }
 }
 
+async function verifyHttp200(urlStr) {
+  const u = new URL(urlStr);
+  const res = await request({ method: 'HEAD', hostname: u.hostname, path: u.pathname, timeoutMs: 15000 });
+  return res.statusCode;
+}
+
 async function main() {
-  if (!fs.existsSync(LOCAL)) throw new Error(`没有 ${LOCAL}，先导出微信小游戏`);
-  const local = scan();
+  const { files: local, usedDirs } = scanStreamingAssets();
+  if (Object.keys(local).length === 0) throw new Error('没有找到 StreamingAssets 资源目录，请先导出微信或抖音小游戏');
   const total = Object.values(local).reduce((a, f) => a + f.size, 0);
-  console.log(`图包曲子 ${Object.keys(local).length} 个文件，共 ${mb(total)}  →  ${BASE_URL}/${PREFIX}/`);
+  console.log(`共享图包/音频/分享图 (${usedDirs.join(' + ')}) ${Object.keys(local).length} 个文件，共 ${mb(total)}  →  ${BASE_URL}/${PREFIX}/`);
   const remote = FORCE ? null : await remoteManifest();
   const old = remote?.files || {};
   console.log(remote ? `云端清单 v${remote.version}，${Object.keys(old).length} 个文件` : '云端没有图包清单，全量上传');
@@ -203,16 +235,24 @@ async function main() {
   for (const rp of del) console.log(`  - ${rp}`);
 
   const packs = scanDataPacks();
-  if (packs.length === 0) throw new Error(`没有 ${WEBGL}/*.webgl.data.unityweb.bin.txt，先导出微信小游戏`);
+  if (packs.length === 0) console.log('提示：当前未检出 wechat-minigame/webgl 或 douyin-minigame/webgl 首包文件，仅同步 StreamingAssets。');
   const packRemote = FORCE ? null : await dataManifest();
   const packOld = packRemote?.files || {};
   const packUp = packs.filter((f) => FORCE || packOld[f.name]?.hash !== f.hash);
-  console.log(`首包 ${packs.length} 个，要上传 ${packUp.length} 个 → ${BASE_URL}/${DATA_PREFIX}/`);
-  for (const f of packs) console.log(`  ${packUp.includes(f) ? '+' : '='} ${f.name} (${mb(f.size)})`);
+  console.log(`多渠道 MD5 首包 ${packs.length} 个，要上传 ${packUp.length} 个 → ${BASE_URL}/${DATA_PREFIX}/`);
+  for (const f of packs) console.log(`  ${packUp.includes(f) ? '+' : '='} [${f.channel}] ${f.name} (${mb(f.size)})`);
 
   if (DRY_RUN) return console.log('dry-run：没有上传任何文件。');
   if (!secret.id || !secret.key) throw new Error(`缺 TENCENTCLOUD_SECRET_ID / KEY（读的是 ${secret.file}）`);
-  if (up.length === 0 && del.length === 0 && packUp.length === 0) return console.log('已是最新。');
+  if (up.length === 0 && del.length === 0 && packUp.length === 0) {
+    for (const f of packs) {
+      const url = `${BASE_URL}/${DATA_PREFIX}/${f.name}`;
+      const st = await verifyHttp200(url);
+      if (st !== 200) throw new Error(`首包 CDN 校验失败 HTTP ${st}: ${url}`);
+      console.log(`  [HTTP 200 OK] ${url}`);
+    }
+    return console.log('已是最新。');
+  }
 
   console.log('region:', await inferRegion());
   const failed = await pool(up.map((rp) => async () => {
@@ -231,7 +271,6 @@ async function main() {
     const files = PRUNE ? {} : { ...old };
     for (const [rp, f] of Object.entries(local)) files[rp] = { hash: f.hash, size: f.size };
     const manifest = { version: Number(remote?.version || 0) + 1, updated: new Date().toISOString(), files };
-    // 清单名含 json，微信插件不会缓存它；CDN 边缘也不许缓存，否则会拿到旧清单。
     await cos('PUT', `${PREFIX}/manifest.json`, JSON.stringify(manifest, null, 1), {
       'Content-Type': 'application/json', 'Cache-Control': 'no-cache, max-age=0, must-revalidate',
     });
@@ -245,7 +284,7 @@ async function main() {
         'Content-Type': 'application/octet-stream',
         'Cache-Control': 'public, max-age=31536000',
       }, 300000);
-      console.log(`  [+] ${f.name}`);
+      console.log(`  [+] [${f.channel}] ${f.name}`);
     } catch (e) {
       packFailed++;
       console.error(`  [x] ${f.name}: ${e.message}`);
@@ -261,7 +300,12 @@ async function main() {
       'Content-Type': 'application/json', 'Cache-Control': 'no-cache, max-age=0, must-revalidate',
     });
   }
-  for (const f of packs) console.log(`首包地址 ${BASE_URL}/${DATA_PREFIX}/${f.name}`);
+  for (const f of packs) {
+    const url = `${BASE_URL}/${DATA_PREFIX}/${f.name}`;
+    const st = await verifyHttp200(url);
+    if (st !== 200) throw new Error(`首包 CDN 校验失败 HTTP ${st}: ${url}`);
+    console.log(`首包地址 [HTTP 200 OK] ${url}`);
+  }
 }
 
 main().catch((e) => {

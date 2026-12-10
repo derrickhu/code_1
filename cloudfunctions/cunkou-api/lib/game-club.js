@@ -4,7 +4,7 @@
  *   type 4: 当天(自然日)点赞帖子数
  *   type 5: 当天(自然日)评论帖子数
  *   type 6: 当天(自然日)发表帖子数
- * 用登录时存下的 session_key 解密后返回给客户端，累计与领奖随存档结算。
+ * 用登录时存下的 session_key 解密后返回给客户端，累计与领奖随存档结算，并记录最近一次同步诊断快照。
  *
  * 集合：cunkou_wxSessions（userId 唯一索引）
  */
@@ -61,31 +61,39 @@ async function upsertWxSession(userId, sessionKey) {
   await col.add({ userId, sessionKey, updatedAt: now });
 }
 
-async function readWxSessionKey(userId) {
+async function readWxSessionDoc(userId) {
   let res;
   try {
     res = await getSessionCollection().where({ userId }).limit(1).get();
   } catch (error) {
     if (isCollectionNotExistError(error)) {
       await ensureSessionCollection();
-      return '';
+      return null;
     }
     throw error;
   }
-  const doc = (res && Array.isArray(res.data) && res.data[0]) || null;
-  return doc && typeof doc.sessionKey === 'string' ? doc.sessionKey : '';
+  return (res && Array.isArray(res.data) && res.data[0]) || null;
+}
+
+async function recordSyncDiag(docId, diag) {
+  if (!docId || !diag) return;
+  try {
+    await getSessionCollection().doc(docId).update(diag);
+  } catch (_) {}
 }
 
 function decrypt(sessionKey, encryptedData, iv) {
+  const keyBuf = Buffer.from(sessionKey, 'base64');
+  const ivBuf = Buffer.from(iv, 'base64');
+  const cipherBuf = Buffer.from(encryptedData, 'base64');
+  if (keyBuf.length !== 16 || ivBuf.length !== 16 || cipherBuf.length === 0) {
+    throw httpError(400, 'DECRYPT_FAIL', 'session_key 或 iv 长度异常');
+  }
   try {
-    const decipher = crypto.createDecipheriv(
-      'aes-128-cbc',
-      Buffer.from(sessionKey, 'base64'),
-      Buffer.from(iv, 'base64'),
-    );
+    const decipher = crypto.createDecipheriv('aes-128-cbc', keyBuf, ivBuf);
     decipher.setAutoPadding(true);
     const text = Buffer.concat([
-      decipher.update(Buffer.from(encryptedData, 'base64')),
+      decipher.update(cipherBuf),
       decipher.final(),
     ]).toString('utf8');
     return JSON.parse(text);
@@ -95,14 +103,22 @@ function decrypt(sessionKey, encryptedData, iv) {
 }
 
 function typeOf(entry) {
-  const t = entry && entry.dataType;
-  return typeof t === 'number' ? t : Number((t && t.type) || 0);
+  if (!entry) return 0;
+  const t = entry.dataType;
+  if (typeof t === 'number') return t;
+  if (typeof t === 'string') return Number(t) || 0;
+  if (t && typeof t === 'object' && t.type !== undefined) return Number(t.type) || 0;
+  return Number(entry.type || 0);
 }
 
 function intVal(list, targetType) {
-  const item = list.find((entry) => typeOf(entry) === targetType);
-  const n = Number(item && item.value);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  let best = 0;
+  for (const entry of list) {
+    if (typeOf(entry) !== targetType) continue;
+    const n = Number(entry && entry.value);
+    if (Number.isFinite(n) && n > best) best = Math.floor(n);
+  }
+  return best;
 }
 
 async function handleGameClubSync(req) {
@@ -113,21 +129,51 @@ async function handleGameClubSync(req) {
   const encryptedData = String(body.encryptedData || '').trim();
   const iv = String(body.iv || '').trim();
   if (!encryptedData || !iv) throw httpError(400, 'BAD_GAME_CLUB_PAYLOAD', 'encryptedData / iv 缺失');
-  const sessionKey = await readWxSessionKey(userId);
+  const sessionDoc = await readWxSessionDoc(userId);
+  const sessionKey = sessionDoc && typeof sessionDoc.sessionKey === 'string' ? sessionDoc.sessionKey : '';
   if (!sessionKey) throw httpError(400, 'NO_WX_SESSION', '微信 session 未就绪，请重新登录');
-  const data = decrypt(sessionKey, encryptedData, iv);
+  let data;
+  try {
+    data = decrypt(sessionKey, encryptedData, iv);
+  } catch (error) {
+    await recordSyncDiag(sessionDoc && sessionDoc._id, {
+      lastClubSyncAt: Date.now(),
+      lastClubSyncOk: false,
+      lastClubSyncErr: String((error && error.code) || (error && error.message) || 'DECRYPT_FAIL'),
+    });
+    throw error;
+  }
   const list = Array.isArray(data && data.dataList) ? data.dataList : [];
   const joinTime = intVal(list, TYPE_JOIN_TIME);
+  const dayLikes = intVal(list, TYPE_DAY_LIKES);
+  const dayComments = intVal(list, TYPE_DAY_COMMENTS);
+  const dayPosts = intVal(list, TYPE_DAY_POSTS);
+  const joined = joinTime > 0 || dayLikes > 0 || dayComments > 0 || dayPosts > 0;
+  const summary = list.slice(0, 12).map((e) => `${typeOf(e)}:${e && e.value}`).join(',');
+  console.log('[game-club] sync', { userId, count: list.length, joined, joinTime, dayLikes, dayComments, dayPosts });
+  await recordSyncDiag(sessionDoc && sessionDoc._id, {
+    lastClubSyncAt: Date.now(),
+    lastClubSyncOk: true,
+    lastClubSyncErr: '',
+    lastClubSyncJoined: joined,
+    lastClubSyncJoinTime: joinTime,
+    lastClubSyncCount: list.length,
+    lastClubSyncSummary: summary,
+  });
   return {
-    joined: joinTime > 0,
+    joined,
     joinTime,
-    dayLikes: intVal(list, TYPE_DAY_LIKES),
-    dayComments: intVal(list, TYPE_DAY_COMMENTS),
-    dayPosts: intVal(list, TYPE_DAY_POSTS),
+    dayLikes,
+    dayComments,
+    dayPosts,
+    dataCount: list.length,
   };
 }
 
 module.exports = {
   upsertWxSession,
   handleGameClubSync,
+  decrypt,
+  typeOf,
+  intVal,
 };

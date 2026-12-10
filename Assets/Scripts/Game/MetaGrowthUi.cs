@@ -702,21 +702,30 @@ namespace Liangshan
             var div2 = Ui.Box(p, new Vector2(780f, 20f), new Vector2(0f, -238f), Color.white.A(0.88f), Art.Img("ui/codex_divider"), "divider2");
             div2.raycastTarget = false;
 
-            // 3. 下半区（v1.3.0 C2）：守村畅玩特权（微信畅玩卡免广告直领无缝适配 · 3/6/10 深度权益梯队）
+            // 3. 下半区（v1.3.0 C2）：守村畅玩特权（微信畅玩卡免广告直领无缝适配 / 抖音观影累计 · 3/6/10 深度权益梯队）
             int passTier = Meta.PlayPassTier(S);
+            bool isDyPass = DouyinBridge.IsDouyin;
             Ui.Icon(p, "ic_crown", 36f, new Vector2(-404f, -282f)).raycastTarget = false;
-            Ui.Label(p, "守村畅玩特权 · 微信畅玩卡适配", 29, WarmTitle,
+            Ui.Label(p, isDyPass ? "守村畅玩特权 · 每日观影解锁" : "守村畅玩特权 · 微信畅玩卡适配", 29, WarmTitle,
                 new Vector2(-100f, -282f), new Vector2(560f, 40f), TextAnchor.MiddleLeft, Fonts.Heavy);
 
             var helpPill = Ui.Pill(p, new Vector2(168f, 44f), new Vector2(342f, -282f), Ui.PillStyle.Ivory, "playPassHelp");
             Ui.Label(helpPill.transform, "畅玩说明 ?", 20, Pal.Hex("6B4416"), new Vector2(0, 0.5f), new Vector2(140f, 34f), TextAnchor.MiddleCenter, Fonts.Heavy).raycastTarget = false;
-            Ui.Tap(helpPill, () => Ui.Hint(helpPill.transform, "守村畅玩特权与微信畅玩卡",
-                "1. 开通微信官方「小游戏畅玩卡」可免看视频直领全部激励奖励，且每次直领均照常累计今日观影进度！\n"
-                + "2. 今日累计满 3 / 6 / 10 次观影或直领，自动生效：\n"
-                + "   · 青铜畅玩（3次）：今日全天免费 2× 极速\n"
-                + "   · 白银畅玩（6次）：今日全天吴校长托管\n"
-                + "   · 黄金畅玩（10次）：今日免插屏 + 巡村扫荡+2次\n"
-                + "3. 全部特权达档即生效，无需手动领取，每日零点重置。"), helpPill.transform);
+            string helpTitle = isDyPass ? "守村畅玩特权说明" : "守村畅玩特权与微信畅玩卡";
+            string helpBody = isDyPass
+                ? "1. 每日观看任意激励视频均自动累计今日观影进度，达档即刻免费生效！\n"
+                  + "2. 今日累计满 3 / 6 / 10 次观影，自动生效：\n"
+                  + "   · 青铜畅玩（3次）：今日全天免费 2× 极速\n"
+                  + "   · 白银畅玩（6次）：今日全天吴校长托管\n"
+                  + "   · 黄金畅玩（10次）：今日免插屏 + 巡村扫荡+2次\n"
+                  + "3. 全部特权达档即生效，无需手动领取，每日零点重置。"
+                : "1. 开通微信官方「小游戏畅玩卡」可免看视频直领全部激励奖励，且每次直领均照常累计今日观影进度！\n"
+                  + "2. 今日累计满 3 / 6 / 10 次观影或直领，自动生效：\n"
+                  + "   · 青铜畅玩（3次）：今日全天免费 2× 极速\n"
+                  + "   · 白银畅玩（6次）：今日全天吴校长托管\n"
+                  + "   · 黄金畅玩（10次）：今日免插屏 + 巡村扫荡+2次\n"
+                  + "3. 全部特权达档即生效，无需手动领取，每日零点重置。";
+            Ui.Tap(helpPill, () => Ui.Hint(helpPill.transform, helpTitle, helpBody), helpPill.transform);
 
             var tierStyles = new[] { Ui.PillStyle.Jade, Ui.PillStyle.Azure, Ui.PillStyle.Gold };
             var tierIcons = new[] { "ic_speed_2x", "hero_wuyong", "ic_crown" };
@@ -748,7 +757,9 @@ namespace Liangshan
                     Ui.Label(stPill.transform, $"再看 {Mathf.Max(0, need - adCnt)} 次解锁", 19, Pal.Hex("6B563E"), new Vector2(0, 0.5f), new Vector2(190f, 32f), TextAnchor.MiddleCenter, Fonts.Heavy).raycastTarget = false;
             }
 
-            Ui.Label(p, "任意观影或微信畅玩卡免广告直领均可累计 · 达档自动生效 · 零点刷新", 21, WarmSub,
+            Ui.Label(p, isDyPass
+                    ? "任意激励观影均可累计 · 达档自动生效 · 零点刷新"
+                    : "任意观影或微信畅玩卡免广告直领均可累计 · 达档自动生效 · 零点刷新", 21, WarmSub,
                 new Vector2(0f, -544f), new Vector2(840f, 34f), TextAnchor.MiddleCenter, Fonts.Heavy);
         }
 
@@ -756,6 +767,11 @@ namespace Liangshan
 
         public static void RevisitGift(Transform layer)
         {
+            if (DouyinBridge.IsDouyin && WxProfile.QaForceRevisitScene < 0)
+            {
+                DouyinWelfare(layer);
+                return;
+            }
             int today = Profile.Today;
             Meta.RollDay(S, today);
             bool fromShortcut = WxProfile.IsFromRevisitShortcut;
@@ -1001,7 +1017,7 @@ namespace Liangshan
 
             var tipCap = Ui.Skin(stage, "h_capsule", new Vector2(432f, 44f), new Vector2(90f, -52f), -1f, null, "tipCap");
             tipCap.raycastTarget = false;
-            Ui.Outlined(tipCap.transform, "微信下拉进入 · 额外加赠 100 星钻", 21, Pal.Hex("98FFB4"),
+            Ui.Outlined(tipCap.transform, DouyinBridge.IsDouyin ? "抖音侧边栏进入 · 每日再领 50 星钻" : "微信下拉进入 · 额外加赠 100 星钻", 21, Pal.Hex("98FFB4"),
                 new Vector2(0f, 1f), new Vector2(414f, 36f), Pal.Hex("121E2C"), 1.5f);
 
             // 2. 手绘分割线 + 真实次日保底奖励阵列
@@ -1012,17 +1028,18 @@ namespace Liangshan
                 new Vector2(0f, 8f), new Vector2(460f, 34f), TextAnchor.MiddleCenter, Fonts.Heavy);
             ItemRow(p, new List<Item>(Meta.TomorrowPreviewRewards()), new Vector2(0f, -90f), 118f, true);
 
-            // 3. 唯一全宽金色行动钮 + 可点直达「添加到我的小程序」复访礼攻略
+            // 3. 唯一全宽金色行动钮 + 可点直达复访礼攻略
             var cta = Ui.Btn(p, "明日必来领武教练", new Vector2(520f, 100f), new Vector2(0f, -242f), Pal.Gold, () => Close(m), 38, null, Pal.Hex("542F06"));
             Tween.Pop(cta, 0.24f, 0.08f);
 
-            var revisitLink = Ui.Label(p, "点此查看「添加我的小程序」多领 100 星钻攻略 ›", 22, Pal.Hex("226C9A"),
+            var revisitLink = Ui.Label(p, DouyinBridge.IsDouyin ? "点此查看「抖音侧边栏与加桌面」领星钻攻略 ›" : "点此查看「添加我的小程序」多领 100 星钻攻略 ›", 22, Pal.Hex("226C9A"),
                 new Vector2(0f, -324f), new Vector2(660f, 42f), TextAnchor.MiddleCenter, Fonts.Heavy);
             revisitLink.raycastTarget = true;
             Ui.Tap(revisitLink, () =>
             {
                 Close(m);
-                RevisitGift(layer);
+                if (DouyinBridge.IsDouyin) DouyinWelfare(layer);
+                else RevisitGift(layer);
             }, null, false);
         }
 
@@ -1031,7 +1048,9 @@ namespace Liangshan
         public static void DouyinWelfare(Transform layer)
         {
             int today = Profile.Today;
-            Modal(layer, "dy_welfare", "抖音专属有礼", new Vector2(920, 1180), out var p, Pal.Gold);
+            const float ph = 1180f;
+            Modal(layer, "dy_welfare", "入口有礼", new Vector2(940, ph), out var p, Pal.Gold, 24f);
+            WelfareBottomTabs(p, layer, ph * 0.5f, 1);
             Ui.SingleLine(Ui.Label(p, "侧边栏每日领补给 · 加桌面再领豪华礼包", 25, WarmSub, new Vector2(0, 446), new Vector2(820, 38), TextAnchor.MiddleCenter, Fonts.Heavy), 19);
 
             // 1. 侧边栏复访有礼（每日可领）
@@ -1105,11 +1124,14 @@ namespace Liangshan
                     ClaimNow();
                     return;
                 }
-                DouyinBridge.AddShortcut((ok, _) =>
+                DouyinBridge.AddShortcut((ok, msg) =>
                 {
                     if (!ok)
                     {
-                        Ui.Toast("未完成添加桌面，请在系统权限中允许创建快捷方式", 220);
+                        string tip = !string.IsNullOrEmpty(msg) && msg.StartsWith("21500:", StringComparison.Ordinal)
+                            ? msg.Substring("21500:".Length)
+                            : "未完成添加桌面，请在系统权限中允许创建快捷方式";
+                        Ui.Toast(tip, 220);
                         return;
                     }
                     ClaimNow();

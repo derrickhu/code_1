@@ -27,16 +27,21 @@ async function handleLogin(req) {
   }
 
   let platformUid = '';
+  let unionId = '';
   let wxSessionKey = '';
   if (platform === 'wx') {
     const wxSession = await wxCode2Session(body.code);
     platformUid = wxSession.openid;
+    unionId = wxSession.unionid || '';
     wxSessionKey = wxSession.session_key || '';
   } else if (platform === 'dy') {
-    platformUid = await ttCode2Openid(body.code, body.anonymousCode, body.anonId);
+    const dySession = await ttCode2Openid(body.code, body.anonymousCode, body.anonId);
+    platformUid = dySession.openid;
+    unionId = dySession.unionid || '';
   } else if (platform === 'tap') {
     const tapSession = await tapCode2Session(body.code);
     platformUid = tapSession.openid;
+    unionId = tapSession.unionid || '';
   } else if (platform === 'anon') {
     const id = String(body.anonId || '').trim();
     if (!id) throw httpError(400, 'NO_ANON_ID', 'anonId 缺失');
@@ -58,8 +63,10 @@ async function handleLogin(req) {
   const ttlSec = getTtlSec();
   const scopedGameKey = getScopedGameKey(platform);
   const now = Math.floor(Date.now() / 1000);
+  const tokenPayload = { sub: userId, plt: platform, gk: scopedGameKey, iat: now };
+  if (unionId) tokenPayload.uid = unionId;
   const token = jwt.sign(
-    { sub: userId, plt: platform, gk: scopedGameKey, iat: now },
+    tokenPayload,
     getJwtSecret(),
     { expiresIn: ttlSec },
   );
@@ -67,6 +74,7 @@ async function handleLogin(req) {
   return {
     token,
     userId,
+    unionId,
     platform,
     gameKey: scopedGameKey,
     baseGameKey: getGameKey(),
@@ -102,7 +110,7 @@ function requireUser(req) {
     );
   }
 
-  return { userId, platform, gameKey: currentGameKey };
+  return { userId, platform, gameKey: currentGameKey, unionId: payload.uid || '' };
 }
 
 async function wxCode2Session(code) {
@@ -117,6 +125,7 @@ async function wxCode2Session(code) {
   }
   return {
     openid: data.openid,
+    unionid: typeof data.unionid === 'string' ? data.unionid.trim() : '',
     session_key: typeof data.session_key === 'string' ? data.session_key : '',
   };
 }
@@ -135,14 +144,19 @@ async function ttCode2Openid(code, anonymousCode, fallbackAnonId) {
     if (anonymousCode) reqBody.anonymous_code = String(anonymousCode);
     const data = await httpPostJson('https://developer.toutiao.com/api/apps/v2/jscode2session', reqBody);
     const openid = data && data.err_no === 0 && data.data && (data.data.openid || data.data.anonymous_openid);
-    if (openid) return String(openid);
+    if (openid) {
+      return {
+        openid: String(openid),
+        unionid: typeof data.data.unionid === 'string' ? data.data.unionid.trim() : '',
+      };
+    }
     const anon = validAnon(fallbackAnonId);
-    if (anon) return anon;
+    if (anon) return { openid: anon, unionid: '' };
     throw httpError(401, 'TT_LOGIN_FAIL', `dy code2session 失败: ${JSON.stringify(data || {})}`);
   }
 
   const anonFallback = validAnon(fallbackAnonId);
-  if (anonFallback) return anonFallback;
+  if (anonFallback) return { openid: anonFallback, unionid: '' };
   if (!appid || !secret) throw httpError(500, 'NO_TT_CFG', `${gameKeyUpper()}_TT_APPID/${gameKeyUpper()}_TT_SECRET 未配置`);
   throw httpError(400, 'NO_CODE', 'dy code 缺失');
 }
@@ -159,6 +173,7 @@ async function tapCode2Session(code) {
   }
   return {
     openid: data.openid,
+    unionid: typeof data.unionid === 'string' ? data.unionid.trim() : '',
     session_key: typeof data.session_key === 'string' ? data.session_key : '',
   };
 }

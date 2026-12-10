@@ -3596,7 +3596,7 @@ namespace Liangshan
                     string shareTitle = $"村长在第{B.Stage.No}关被波波大帝堵在幸福村了！快来帮兄弟借一波援军！";
                     WxProfile.SharePromo("revive_help", shareTitle, Meta.ShareReviveCreativeId, true, ok =>
                     {
-                        if (!ok) { Ui.Toast("发给微信好友即可领取援军体力", 210); return; }
+                        if (!ok) { Ui.Toast(DouyinBridge.IsDouyin ? "发给好友即可领取援军体力" : "发给微信好友即可领取援军体力", 210); return; }
                         var arw = Meta.ClaimShareReviveReward(Profile.S, Profile.Today);
                         if (arw != null)
                         {
