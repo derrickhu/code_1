@@ -3,18 +3,18 @@ using System.Collections.Generic;
 
 namespace Liangshan.Sim
 {
-    /// <summary>局内银两经济与生辰纲老虎机参数（纯 C# 可序列化，供 Sim、JSON 配置与编辑器数值中心共用）。</summary>
+    /// <summary>局内金币经济与生辰纲老虎机参数（纯 C# 可序列化，供 Sim、JSON 配置与编辑器数值中心共用）。</summary>
     [Serializable]
     public sealed class EconomyBalance
     {
-        /// <summary>开局初始银两（100 银两对应开局固定召唤 3 人：10+20+30=60，余 40）。</summary>
+        /// <summary>开局初始能量币（100 金币对应开局固定召唤 3 人：10+20+30=60，余 40）。</summary>
         public int StartCoins = 100;
-        /// <summary>每累计招募几次（含免费）扩充 1 个城墙站位格（默认 5，与统帅脚下 0/5 进度一致）。</summary>
+        /// <summary>每累计摇人几次（含免费）扩充 1 个防线站位格（默认 5，与统帅脚下 0/5 进度一致）。</summary>
         public int SummonsPerSlot = 5;
         /// <summary>累计召唤满几次后解锁局内「强化」按钮。</summary>
         public int EnhanceUnlockSummons = 5;
 
-        /// <summary>第 1~N 次花钱召唤的价格表（纯查表不走线性公式；27 格覆盖开满 12 个城墙槽所需的 25 次召唤及后期补位合成）。</summary>
+        /// <summary>第 1~N 次花钱召唤的价格表（纯查表不走线性公式；27 格覆盖开满 12 个防线槽所需的 25 次召唤及后期补位合成）。</summary>
         public int[] SummonTable =
         {
             10, 20, 30, 45, 60, 80, 90, 110, 130,
@@ -30,15 +30,15 @@ namespace Liangshan.Sim
         /// <summary>已弃用强化超表线性递增（保留字段兼容旧 JSON，默认 0，实际固定取表尾值）。</summary>
         public int EnhanceOverflowStep = 0;
 
-        /// <summary>普通小兵击杀银两基础倍率（1.0 = 按面板 Coin 原值直掉，不做隐藏乘算）。</summary>
+        /// <summary>普通小兵击杀金币基础倍率（1.0 = 按面板 Coin 原值直掉，不做隐藏乘算）。</summary>
         public float KillCoinMul = 1.0f;
-        /// <summary>普通小兵每推进 1 波的击杀赏银递增比例（0.0 = 全波次同兵种固定掉同样银两，不做波次加成）。</summary>
+        /// <summary>普通小兵每推进 1 波的击杀赏银递增比例（0.0 = 全波次同兵种固定掉同样金币，不做波次加成）。</summary>
         public float KillCoinWaveSlope = 0.0f;
         /// <summary>精英与首领阵亡直接掉落赏银倍率（1.0 = 按面板 Coin 原值直掉）。</summary>
         public float BigKillCoinMul = 1.0f;
 
         /// <summary>每撑过/击退一波发放的守城军饷基数（第 w 波结束进 w+1 波时发放：WaveBonusBase + WaveBonusPerWave × w）。</summary>
-        public int WaveBonusBase = 40;
+        public int WaveBonusBase = 42;
         public int WaveBonusPerWave = 52;
 
         /// <summary>首领血量压至第 1、第 2 阈值时当场爆出阶段钱袋（消除打首领零收入断档）。</summary>
@@ -47,14 +47,14 @@ namespace Liangshan.Sim
         public int BossDropCoinBase = 160;
         public int BossDropCoinPerWave = 20;
 
-        /// <summary>生辰纲老虎机单格基础银两与每波递增值（ReelSilver = ReelSilverBase + Wave × ReelSilverPerWave）。</summary>
+        /// <summary>生辰纲老虎机单格基础金币与每波递增值（ReelSilver = ReelSilverBase + Wave × ReelSilverPerWave）。</summary>
         public int ReelSilverBase = 55;
         public int ReelSilverPerWave = 10;
-        /// <summary>生辰纲全部同色时的银两翻倍倍率（2.0 = 同色翻倍）。</summary>
+        /// <summary>生辰纲全部同色时的金币翻倍倍率（2.0 = 同色翻倍）。</summary>
         public float ReelJackpotMul = 2.0f;
         /// <summary>非保底时自然摇出全部同色天胡的概率。</summary>
         public float ReelNaturalJackpotChance = 0.08f;
-        /// <summary>单格摇出「好汉强化」而非「银两」的概率。</summary>
+        /// <summary>单格摇出「乡亲强化」而非「金币」的概率。</summary>
         public float ReelPerkCellChance = 0.35f;
         public int ReelNormalCells = 4;
         public int ReelBossCells = 5;
@@ -96,10 +96,10 @@ namespace Liangshan.Sim
         public float AwakenDmgBonus = 0.45f;
         public float AwakenSpeedBonus = 0.20f;
         public float AwakenAuraBonus = 0.40f;
-        /// <summary>传说大招继承本好汉已选专属词条层数的每层增伤比例。</summary>
+        /// <summary>传说大招继承本乡亲已选专属词条层数的每层增伤比例。</summary>
         public float UltPerkStackBonus = 0.12f;
 
-        /// <summary>统帅宋江「替天行道」基础伤害倍率、冷却秒数、开场首放秒数与剑气推进速度(格/秒)。</summary>
+        /// <summary>统帅宋江「全村集合」基础伤害倍率、冷却秒数、开场首放秒数与剑气推进速度(格/秒)。</summary>
         public float LordPctBase = 1.8f;
         public float LordCdBase = 40f;
         public float LordFirstCast = 21f;
@@ -160,7 +160,7 @@ namespace Liangshan.Sim
         public float LassoSpeed = 16.5f;
     }
 
-    /// <summary>波次刷怪节奏、怪物波次肉度与 50 关推进曲线参数。</summary>
+    /// <summary>波次刷怪节奏、外星军波次肉度与 50 关推进曲线参数。</summary>
     [Serializable]
     public sealed class WaveStageBalance
     {
@@ -173,8 +173,8 @@ namespace Liangshan.Sim
         /// <summary>波次血量递增斜率：HpScale(w) = 1 + HpScaleSlope × (w - 1)。第1波恒为1.0不变，中后期随27召唤+9强化满表战力同步抬升。</summary>
         public float HpScaleSlope = 1.00f;
         /// <summary>小兵全局基础厚度系数与前几波开场耐打修正（开场扎实耐打不秒怪，召唤与强化成型后爽快破敌）。</summary>
-        public float Bulk = 1.78f;
-        public float[] EarlyWaveTough = { 1.44f, 1.32f, 1.20f, 1.10f };
+        public float Bulk = 1.74f;
+        public float[] EarlyWaveTough = { 1.42f, 1.28f, 1.16f, 1.08f };
 
         /// <summary>首领行军移速倍率、狂暴波次与狂暴攻速/伤害倍率（对标蔚蓝星球：第4波登场→第5波推进至路中→第7波抵近寨墙施压）。</summary>
         public float BossPace = 0.55f;
@@ -192,15 +192,16 @@ namespace Liangshan.Sim
         public float GlobalHpMul = 1.00f;
         public float GlobalAtkMul = 1.00f;
 
-        /// <summary>50 关血量微调折线锚点与关间保底递增率（适度放宽约 8%~10% 容错，标准养成顺畅通关，跳过养成仍在第 4~5 关及各章受阻）。</summary>
-        public float[] HpTuneStages = { 1f, 4f, 5f, 10f, 25f, 40f, 50f };
-        public float[] HpTuneValues = { 1.46f, 2.02f, 2.24f, 2.64f, 2.08f, 2.44f, 2.50f };
-        public float StageMinStep1To5 = 1.18f;
-        public float StageMinStep6To15 = 1.12f;
-        public float StageMinStep16Plus = 1.075f;
+        /// <summary>200 关血量微调折线锚点与关间保底递增率（前 15 关丝滑爽推，16~100 关纠偏中后期平推与倒挂，101~200 关百关深水区对齐满维养成）。</summary>
+        public float[] HpTuneStages = { 1f, 3f, 5f, 10f, 15f, 25f, 40f, 60f, 80f, 100f, 125f, 150f, 175f, 200f };
+        public float[] HpTuneValues = { 1.44f, 1.62f, 2.42f, 2.84f, 2.28f, 2.60f, 2.88f, 3.22f, 2.98f, 2.02f, 7.20f, 7.80f, 9.20f, 7.50f };
+        public float StageMinStep1To5 = 1.13f;
+        public float StageMinStep6To15 = 1.095f;
+        public float StageMinStep16Plus = 1.036f;
+        public float StageMinStep101Plus = 1.020f;
     }
 
-    /// <summary>单名好汉的可调战斗数值行。</summary>
+    /// <summary>单名乡亲的可调战斗数值行。</summary>
     [Serializable]
     public sealed class HeroBalanceRow
     {
@@ -386,6 +387,7 @@ namespace Liangshan.Sim
                 c.WaveStage.EarlyWaveTough = new WaveStageBalance().EarlyWaveTough;
             if (c.WaveStage.GlobalHpMul <= 0.05f) c.WaveStage.GlobalHpMul = 1.0f;
             if (c.WaveStage.GlobalAtkMul <= 0.05f) c.WaveStage.GlobalAtkMul = 1.0f;
+            if (c.WaveStage.StageMinStep101Plus < 1.005f) c.WaveStage.StageMinStep101Plus = 1.020f;
             if (c.WaveStage.HpTuneStages == null || c.WaveStage.HpTuneValues == null || c.WaveStage.HpTuneStages.Length != c.WaveStage.HpTuneValues.Length || c.WaveStage.HpTuneStages.Length == 0)
             {
                 var d = new WaveStageBalance();
@@ -394,7 +396,7 @@ namespace Liangshan.Sim
             }
         }
 
-        /// <summary>快速推演标准 10 波主线关的银两收支构成，供策划调参时一秒核对日常与生辰纲比例。</summary>
+        /// <summary>快速推演标准 10 波主线关的金币收支构成，供策划调参时一秒核对日常与生辰纲比例。</summary>
         public static EconomyEstimate EstimateTenWaveEconomy(bool isChapterBoss = true, int bossKillWave = 7)
         {
             Defs.EnsureInitialized();

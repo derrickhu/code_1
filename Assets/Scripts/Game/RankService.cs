@@ -1,15 +1,18 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Text;
 using Liangshan.Sim;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace Liangshan
 {
     /// <summary>
-    /// 排行榜数据服务：对接 CloudBase 云函数 cunkou-api（/rank/submit · /rank/list · /rank/like），
-    /// 并支持微信小游戏真实昵称与头像静默同步、原生授权按钮及跨域名安全头像加载缓存。
+    /// 排行榜数据服务：对接 CloudBase 云函数 cunkou-api（/rank/submit · /rank/list · /rank/like）。
+    /// - 实时三榜：主线榜（stage）、战力榜（power）、拦截补给榜（escort）；
+    /// - 严格隔离编辑器 / anon 测试账号，绝不向生产榜写入脏数据；
+    /// - 点赞由服务端按日唯一索引防重并返回权威 likedToday / likes，彻底杜绝双倍计数与自赞刷分；
+    /// - 成绩 / 星星 / 拦截补给 / 阵容 / 微信昵称头像任一变化即自动失效缓存并同步最新排名。
     /// </summary>
     public sealed class RankService : MonoBehaviour
     {
@@ -18,16 +21,26 @@ namespace Liangshan
         public const int BoardArena = 2;
         public const int BoardEscort = 3;
 
+        public enum LikeResult
+        {
+            Ok,
+            AlreadyLiked,
+            SelfNotAllowed,
+            Invalid,
+        }
+
         [Serializable]
         public sealed class CloudRow
         {
             public string userId;
             public string name;
             public string avatar;
-            public int gender;
             public int cleared;
             public int stars;
             public int power;
+            public int escortStage;
+            public int escortPorters;
+            public int escortScore;
             public int hero;
             public int lordLv;
             public int equipSum;
@@ -44,6 +57,8 @@ namespace Liangshan
             public CloudRow[] top;
             public int rank;
             public int total;
+            public int myLikes;
+            public string[] likedToday;
         }
 
         [Serializable]
@@ -58,10 +73,11 @@ namespace Liangshan
         {
             public string name;
             public string avatar;
-            public int gender;
             public int cleared;
             public int stars;
             public int power;
+            public int escortStage;
+            public int escortPorters;
             public int hero;
             public int lordLv;
             public int equipSum;
@@ -81,15 +97,33 @@ namespace Liangshan
             public string targetId;
         }
 
+        [Serializable]
+        sealed class LikeReplyData
+        {
+            public bool ok;
+            public int likes;
+            public bool alreadyLiked;
+            public bool selfBlocked;
+        }
+
+        [Serializable]
+        sealed class LikeReply
+        {
+            public bool ok;
+            public LikeReplyData data;
+        }
+
         public sealed class Entry
         {
             public string Id;
+            public string UserId;
             public string Name;
             public string Avatar;
-            public int Gender; // 0 无, 1 男(♂), 2 女(♀)
             public int Cleared;
             public int Stars;
             public int Power;
+            public int EscortStage;
+            public int EscortPorters;
             public HeroId Hero;
             public int LordLv;
             public int EquipSum;
@@ -102,18 +136,15 @@ namespace Liangshan
         }
 
         static RankService _it;
-        static int _lastSubmittedStage = -1;
-        static int _lastSubmittedPower = -1;
-        static string _lastSubmittedName = "";
-        static string _lastSubmittedAvatar = "";
-        static bool _wxSilentChecked;
+        static string _lastSubmittedSig = "";
+        static bool _submitting;
+        static int _myServerLikes;
+        static int _likedDayLoaded = -1;
+        static readonly HashSet<string> LikedTodayIds = new HashSet<string>();
         static readonly Dictionary<string, CloudRow[]> RemoteCache = new Dictionary<string, CloudRow[]>();
         static readonly Dictionary<string, int> RemoteMyRank = new Dictionary<string, int>();
+        static readonly Dictionary<string, int> RemoteTotal = new Dictionary<string, int>();
         static readonly Dictionary<string, float> RemoteFetchedAt = new Dictionary<string, float>();
-        static readonly Dictionary<string, Sprite> AvatarSprites = new Dictionary<string, Sprite>();
-        static readonly Dictionary<string, List<Action<Sprite>>> AvatarPending = new Dictionary<string, List<Action<Sprite>>>();
-
-        public static event Action ProfileSynced;
 
         static RankService It
         {
@@ -127,226 +158,140 @@ namespace Liangshan
             }
         }
 
-        void Awake()
+        public static string BoardKey(int board) =>
+            board == BoardPower ? "power" : board == BoardEscort ? "escort" : "stage";
+
+        public static int GetBoardTotal(int board) =>
+            RemoteTotal.TryGetValue(BoardKey(board), out int t) ? t : 0;
+
+        public static int MyLikesCount => _myServerLikes;
+
+        /// <summary>仅真实微信/平台正式用户允许写入生产榜，彻底杜绝编辑器与 anon 账号污染全服榜。</summary>
+        static bool CanWriteProdRank
         {
-            DouyinBridge.WxUserSynced -= ApplyWeChatUser;
-            DouyinBridge.WxUserSynced += ApplyWeChatUser;
+            get
+            {
+                if (Profile.Volatile || Application.isBatchMode || Application.isEditor) return false;
+                string uid = Backend.UserId;
+                return !string.IsNullOrEmpty(uid) && !uid.StartsWith("anon:", StringComparison.Ordinal);
+            }
         }
 
-        public static string NormalizeAvatarUrl(string u)
+
+        static bool _dyProfileHooked;
+        static string _dyNick = "";
+        static string _dyAvatar = "";
+
+        public static void TrySilentSyncWeChatProfile()
         {
-            if (string.IsNullOrWhiteSpace(u)) return "";
-            string v = u.Trim();
-            if (v.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            if (!_dyProfileHooked)
             {
-                string rest = v.Substring("http://".Length);
-                int slash = rest.IndexOf('/');
-                string host = (slash >= 0 ? rest.Substring(0, slash) : rest).ToLowerInvariant();
-                if (host.EndsWith("qlogo.cn") || host.EndsWith("qpic.cn") ||
-                    host.EndsWith("douyinpic.com") || host.EndsWith("byteimg.com") ||
-                    host.EndsWith("byteacctimg.com") || host.EndsWith("toutiaostatic.com") ||
-                    host.EndsWith("snssdk.com") || host.EndsWith("pstatp.com"))
-                {
-                    v = "https://" + rest;
-                }
+                _dyProfileHooked = true;
+                DouyinBridge.WxUserSynced -= ApplyWeChatUser;
+                DouyinBridge.WxUserSynced += ApplyWeChatUser;
             }
-            return v.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? v : "";
+            if (DouyinBridge.IsDouyin) DouyinBridge.DyTrySilentUserInfo();
+        }
+
+        public static void ApplyWeChatUser(DouyinBridge.WxUserPayload u)
+        {
+            if (u == null) return;
+            string nick = WxProfile.Clean(u.nickName);
+            string avatar = WxProfile.Https(u.avatarUrl);
+            if (string.IsNullOrEmpty(nick) && string.IsNullOrEmpty(avatar)) return;
+            if (!string.IsNullOrEmpty(nick)) _dyNick = nick;
+            if (!string.IsNullOrEmpty(avatar)) _dyAvatar = avatar;
+            if (Profile.S != null)
+            {
+                bool dirty = false;
+                if (!string.IsNullOrEmpty(nick) && Profile.S.Nick != nick) { Profile.S.Nick = nick; dirty = true; }
+                if (!string.IsNullOrEmpty(avatar) && Profile.S.Avatar != avatar) { Profile.S.Avatar = avatar; dirty = true; }
+                if (dirty) Profile.Save();
+            }
+            InvalidateCache();
+            SubmitIfChanged(true);
         }
 
         public static string MyName
         {
             get
             {
-                var s = Profile.S;
-                if (s != null && !string.IsNullOrWhiteSpace(s.Nick)) return s.Nick.Trim();
+                string nick = DouyinBridge.IsDouyin && !string.IsNullOrEmpty(_dyNick) ? _dyNick : WxProfile.Nick;
+                if (!string.IsNullOrEmpty(nick)) return nick;
                 string id = Backend.UserId;
-                if (string.IsNullOrEmpty(id)) id = SystemInfo.deviceUniqueIdentifier ?? "liangshan";
+                if (string.IsNullOrEmpty(id)) id = SystemInfo.deviceUniqueIdentifier ?? "cunkou";
                 uint h = 2166136261;
                 foreach (var ch in id) h = (h ^ ch) * 16777619;
                 return "幸福村·" + (1000 + h % 9000);
             }
         }
 
-        public static string MyAvatar => Profile.S != null ? NormalizeAvatarUrl(Profile.S.Avatar) : "";
-        public static int MyGender => Profile.S != null ? Profile.S.Gender : 0;
-        public static bool HasWeChatProfile => Profile.S != null && (Profile.S.WxAuthed > 0 || !string.IsNullOrEmpty(MyAvatar));
-
-        /// <summary>若玩家此前在微信/抖音已授权过 scope.userInfo，静默拉取最新真实昵称与头像，不主动弹隐私窗。</summary>
-        public static void TrySilentSyncWeChatProfile()
+        public static void InvalidateCache()
         {
-            if (Profile.Volatile || Application.isBatchMode || _wxSilentChecked) return;
-            _wxSilentChecked = true;
-            _ = It;
-            if (DouyinBridge.IsDouyin) DouyinBridge.DyTrySilentUserInfo();
-            else DouyinBridge.WxTrySilentUserInfo();
-        }
-
-        public static void ApplyWeChatUser(DouyinBridge.WxUserPayload u)
-        {
-            if (u == null || Profile.S == null) return;
-            var s = Profile.S;
-            bool changed = false;
-            string nick = (u.nickName ?? "").Trim();
-            if (!string.IsNullOrEmpty(nick))
-            {
-                bool isGeneric = nick == "微信用户" || nick == "抖音用户";
-                if (!isGeneric || string.IsNullOrWhiteSpace(s.Nick))
-                {
-                    if (s.Nick != nick) { s.Nick = nick; changed = true; }
-                }
-            }
-            string av = NormalizeAvatarUrl(u.avatarUrl);
-            if (!string.IsNullOrEmpty(av) && s.Avatar != av)
-            {
-                s.Avatar = av;
-                changed = true;
-            }
-            if ((u.gender == 1 || u.gender == 2) && s.Gender != u.gender)
-            {
-                s.Gender = u.gender;
-                changed = true;
-            }
-            if (s.WxAuthed == 0)
-            {
-                s.WxAuthed = 1;
-                changed = true;
-            }
-            if (!changed) return;
-            Profile.Save();
             RemoteFetchedAt.Clear();
-            SubmitIfChanged(true);
-            ProfileSynced?.Invoke();
         }
 
-        public static void LoadAvatar(string rawUrl, Action<Sprite> done)
+        static string BuildSubmitSignature(SaveData s, int power)
         {
-            string url = NormalizeAvatarUrl(rawUrl);
-            if (string.IsNullOrEmpty(url) || Profile.Volatile || Application.isBatchMode)
+            if (s == null) return "";
+            var lu = Meta.Lineup(s);
+            var sb = new StringBuilder(128);
+            sb.Append(s.Cleared).Append('|')
+              .Append(Meta.TotalStars(s)).Append('|')
+              .Append(power).Append('|')
+              .Append(s.BestEscortStage).Append('|')
+              .Append(s.BestEscortPorters).Append('|')
+              .Append(Meta.LordLevel(s, out _)).Append('|')
+              .Append(MyName).Append('|')
+              .Append((DouyinBridge.IsDouyin && !string.IsNullOrEmpty(_dyAvatar) ? _dyAvatar : WxProfile.Avatar));
+            for (int i = 0; i < lu.Length; i++)
             {
-                done?.Invoke(null);
-                return;
+                int hid = (int)lu[i];
+                int hlv = s.HeroLv != null && hid >= 0 && hid < s.HeroLv.Length ? s.HeroLv[hid] : 1;
+                sb.Append('|').Append(hid).Append(':').Append(Mathf.Max(1, hlv));
             }
-            if (AvatarSprites.TryGetValue(url, out var cached) && cached != null)
-            {
-                done?.Invoke(cached);
-                return;
-            }
-            if (AvatarPending.TryGetValue(url, out var waiters))
-            {
-                if (done != null) waiters.Add(done);
-                return;
-            }
-            var list = new List<Action<Sprite>>();
-            if (done != null) list.Add(done);
-            AvatarPending[url] = list;
-
-            if ((DouyinBridge.IsWeChat || DouyinBridge.IsDouyin) && !Application.isEditor)
-            {
-                DouyinBridge.WxLoadAvatarBytes(url, bytes =>
-                {
-                    if (bytes != null && bytes.Length > 16)
-                    {
-                        var spr = BytesToSprite(bytes);
-                        if (spr != null)
-                        {
-                            FinishAvatar(url, spr);
-                            return;
-                        }
-                    }
-                    It.StartCoroutine(It.CoDownloadAvatar(url));
-                });
-                return;
-            }
-            It.StartCoroutine(It.CoDownloadAvatar(url));
-        }
-
-        static Sprite BytesToSprite(byte[] bytes)
-        {
-            try
-            {
-                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (!tex.LoadImage(bytes, true))
-                {
-                    Destroy(tex);
-                    return null;
-                }
-                tex.wrapMode = TextureWrapMode.Clamp;
-                tex.filterMode = FilterMode.Bilinear;
-                return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
-            }
-            catch (Exception)
-            {
-                return null;
-            }
-        }
-
-        IEnumerator CoDownloadAvatar(string url)
-        {
-            Sprite spr = null;
-            using (var req = UnityWebRequest.Get(url))
-            {
-                req.timeout = 8;
-                yield return req.SendWebRequest();
-                if (req.result == UnityWebRequest.Result.Success)
-                {
-                    var data = req.downloadHandler != null ? req.downloadHandler.data : null;
-                    if (data != null && data.Length > 16)
-                        spr = BytesToSprite(data);
-                }
-            }
-            FinishAvatar(url, spr);
-        }
-
-        static void FinishAvatar(string url, Sprite spr)
-        {
-            if (spr != null) AvatarSprites[url] = spr;
-            if (!AvatarPending.TryGetValue(url, out var waiters)) return;
-            AvatarPending.Remove(url);
-            for (int i = 0; i < waiters.Count; i++) waiters[i]?.Invoke(spr);
-        }
-
-        static bool NeedsSubmit(SaveData s, int power)
-        {
-            if (s.Cleared != _lastSubmittedStage) return true;
-            if (Mathf.Abs(power - _lastSubmittedPower) >= 20) return true;
-            if (_lastSubmittedName != MyName) return true;
-            if (_lastSubmittedAvatar != MyAvatar) return true;
-            return false;
+            return sb.ToString();
         }
 
         public static void SubmitIfChanged(bool force = false)
         {
-            if (Profile.Volatile || Application.isBatchMode || Profile.S == null) return;
+            if (force) InvalidateCache();
+            if (!CanWriteProdRank || Profile.S == null) return;
             var s = Profile.S;
             int p = Meta.TeamPower(s);
-            if (!force && !NeedsSubmit(s, p)) return;
-            It.StartCoroutine(It.CoSubmit(s, p));
+            string sig = BuildSubmitSignature(s, p);
+            if (!force && sig == _lastSubmittedSig) return;
+            if (_submitting && !force) return;
+            It.StartCoroutine(It.CoSubmit(s, p, sig));
         }
 
-        IEnumerator CoSubmit(SaveData s, int power)
+        IEnumerator CoSubmit(SaveData s, int power, string sig)
         {
+            if (!CanWriteProdRank || s == null) yield break;
+            _submitting = true;
             var lu = Meta.Lineup(s);
             int[] luIds = new int[lu.Length];
             int[] luLvs = new int[lu.Length];
             for (int i = 0; i < lu.Length; i++)
             {
-                luIds[i] = (int)lu[i];
-                luLvs[i] = Mathf.Max(1, s.HeroLv[(int)lu[i]]);
+                int hid = (int)lu[i];
+                luIds[i] = hid;
+                luLvs[i] = Mathf.Max(1, s.HeroLv != null && hid >= 0 && hid < s.HeroLv.Length ? s.HeroLv[hid] : 1);
             }
             int eqSum = 0;
-            for (int i = 0; i < s.EquipLv.Length; i++) eqSum += s.EquipLv[i];
+            if (s.EquipLv != null)
+                for (int i = 0; i < s.EquipLv.Length; i++) eqSum += s.EquipLv[i];
             int lordLv = Meta.LordLevel(s, out _);
 
-            string subName = MyName;
-            string subAvatar = MyAvatar;
             var body = new SubmitBody
             {
-                name = subName,
-                avatar = subAvatar,
-                gender = MyGender,
+                name = MyName,
+                avatar = (DouyinBridge.IsDouyin && !string.IsNullOrEmpty(_dyAvatar) ? _dyAvatar : WxProfile.Avatar),
                 cleared = s.Cleared,
                 stars = Meta.TotalStars(s),
                 power = power,
+                escortStage = s.BestEscortPorters > 0 ? Mathf.Max(1, s.BestEscortStage) : 0,
+                escortPorters = Mathf.Max(0, s.BestEscortPorters),
                 hero = (int)Meta.StrongestHero(s),
                 lordLv = lordLv,
                 equipSum = eqSum,
@@ -355,27 +300,34 @@ namespace Liangshan
             };
             long status = 0;
             yield return Backend.CallRaw(CloudConfig.RankSubmitPath, JsonUtility.ToJson(body), (st, _, __) => status = st);
+            _submitting = false;
             if (status == 200)
             {
-                _lastSubmittedStage = s.Cleared;
-                _lastSubmittedPower = power;
-                _lastSubmittedName = subName;
-                _lastSubmittedAvatar = subAvatar;
-                RemoteFetchedAt.Clear();
+                _lastSubmittedSig = sig;
+                InvalidateCache();
             }
         }
 
         public static void FetchBoard(int board, bool forceRefresh, Action<List<Entry>, int> done)
         {
-            string key = board == BoardPower ? "power" : "stage";
+            string key = BoardKey(board);
+            // 截图 / 单测不走网络：只放本机存档，名次按「榜上只有自己」算。
             if (Profile.Volatile || Application.isBatchMode)
             {
                 var local = BuildMerged(board, Array.Empty<CloudRow>(), 1, true, out int myRank);
                 done?.Invoke(local, myRank);
                 return;
             }
-            TrySilentSyncWeChatProfile();
-            if (!forceRefresh && RemoteCache.TryGetValue(key, out var cached) &&
+
+            // 若本机战绩/头像/昵称较上次上报有变化，自动穿透 25 秒缓存确保看到最新上榜数据
+            bool dirty = false;
+            if (CanWriteProdRank && Profile.S != null)
+            {
+                int p = Meta.TeamPower(Profile.S);
+                dirty = BuildSubmitSignature(Profile.S, p) != _lastSubmittedSig;
+            }
+
+            if (!forceRefresh && !dirty && RemoteCache.TryGetValue(key, out var cached) &&
                 RemoteFetchedAt.TryGetValue(key, out float at) && Time.realtimeSinceStartup - at < 25f)
             {
                 RemoteMyRank.TryGetValue(key, out int cachedRank);
@@ -386,14 +338,35 @@ namespace Liangshan
             It.StartCoroutine(It.CoFetch(board, key, done));
         }
 
+        /// <summary>直接用当前内存缓存重建榜单列表（供局部点赞后零网络延迟原地重绘，不触发整页闪烁）。</summary>
+        public static bool TryGetCachedBoard(int board, out List<Entry> entries, out int myRank)
+        {
+            string key = BoardKey(board);
+            if (Profile.Volatile || Application.isBatchMode)
+            {
+                entries = BuildMerged(board, Array.Empty<CloudRow>(), 1, true, out myRank);
+                return true;
+            }
+            if (RemoteCache.TryGetValue(key, out var cached))
+            {
+                RemoteMyRank.TryGetValue(key, out int cachedRank);
+                entries = BuildMerged(board, cached, cachedRank, true, out myRank);
+                return true;
+            }
+            entries = null;
+            myRank = -1;
+            return false;
+        }
+
         IEnumerator CoFetch(int board, string key, Action<List<Entry>, int> done)
         {
             var s = Profile.S;
-            if (s != null)
+            if (CanWriteProdRank && s != null)
             {
                 int p = Meta.TeamPower(s);
-                if (NeedsSubmit(s, p))
-                    yield return CoSubmit(s, p);
+                string sig = BuildSubmitSignature(s, p);
+                if (sig != _lastSubmittedSig)
+                    yield return CoSubmit(s, p, sig);
             }
 
             long status = 0;
@@ -416,7 +389,11 @@ namespace Liangshan
                         known = true;
                         RemoteCache[key] = rows;
                         RemoteMyRank[key] = serverRank;
+                        RemoteTotal[key] = Mathf.Max(reply.data.total, rows.Length);
                         RemoteFetchedAt[key] = Time.realtimeSinceStartup;
+                        if (reply.data.myLikes > _myServerLikes)
+                            _myServerLikes = reply.data.myLikes;
+                        SyncLikedTodayFromServer(reply.data.likedToday);
                     }
                 }
                 catch (Exception) { rows = null; known = false; }
@@ -439,28 +416,33 @@ namespace Liangshan
             for (int i = 0; i < lu.Length; i++) lvs[i] = Mathf.Max(1, s.HeroLv[(int)lu[i]]);
             int eqSum = 0;
             for (int i = 0; i < s.EquipLv.Length; i++) eqSum += s.EquipLv[i];
-            int extraLikes = PlayerPrefs.GetInt("cunkou_my_likes_bonus", 0);
             return new Entry
             {
                 Id = "me",
+                UserId = Backend.UserId ?? "",
                 Name = MyName,
-                Avatar = MyAvatar,
-                Gender = MyGender,
+                Avatar = (DouyinBridge.IsDouyin && !string.IsNullOrEmpty(_dyAvatar) ? _dyAvatar : WxProfile.Avatar),
                 Cleared = s.Cleared,
                 Stars = Meta.TotalStars(s),
                 Power = Meta.TeamPower(s),
+                EscortStage = s.BestEscortPorters > 0 ? Mathf.Max(1, s.BestEscortStage) : 0,
+                EscortPorters = Mathf.Max(0, s.BestEscortPorters),
                 Hero = Meta.StrongestHero(s),
                 LordLv = Meta.LordLevel(s, out _),
                 EquipSum = eqSum,
                 Lineup = lu,
                 LineupLv = lvs,
-                Likes = extraLikes,
+                Likes = Mathf.Max(0, _myServerLikes),
                 IsMe = true,
                 IsCloud = true,
                 TieOrder = int.MaxValue,
             };
         }
 
+        /// <summary>
+        /// 云端行 + 本机存档。known 为 false 表示这次没拉到榜（也没有缓存），名次返回 -1，榜面留空。
+        /// 排序口径与云函数 rank.js 完全一致；拦截补给榜仅收录有截获纪录的玩家。
+        /// </summary>
         static List<Entry> BuildMerged(int board, CloudRow[] cloud, int serverRank, bool known, out int myRank)
         {
             if (!known || cloud == null)
@@ -471,61 +453,76 @@ namespace Liangshan
 
             var all = new List<Entry>(cloud.Length + 1);
             var me = BuildMyEntry();
-            int remoteMyLikes = 0;
+            int remoteMyLikes = _myServerLikes;
             int cloudCount = 0;
+            int meServerIndex = -1;
 
             for (int i = 0; i < cloud.Length; i++)
             {
                 var c = cloud[i];
                 if (c == null) continue;
+                if (!string.IsNullOrEmpty(c.userId) && c.userId.StartsWith("anon:", StringComparison.Ordinal))
+                    continue;
                 cloudCount++;
                 if (c.me || (!string.IsNullOrEmpty(Backend.UserId) && c.userId == Backend.UserId))
                 {
                     remoteMyLikes = Mathf.Max(remoteMyLikes, c.likes);
-                    string cAv = NormalizeAvatarUrl(c.avatar);
-                    if (string.IsNullOrEmpty(me.Avatar) && !string.IsNullOrEmpty(cAv))
-                    {
-                        me.Avatar = cAv;
-                        if (Profile.S != null && string.IsNullOrEmpty(Profile.S.Avatar)) Profile.S.Avatar = cAv;
-                    }
-                    if (me.Gender == 0 && (c.gender == 1 || c.gender == 2)) me.Gender = c.gender;
+                    meServerIndex = i;
+                    // 若服务端保留了已授权昵称/头像而本机尚未读回，沿用服务端展示避免闪烁
+                    if (!WxProfile.HasNick && !string.IsNullOrEmpty(c.name)) me.Name = c.name;
+                    if (string.IsNullOrEmpty(me.Avatar) && !string.IsNullOrEmpty(c.avatar)) me.Avatar = c.avatar;
                     continue;
                 }
                 HeroId hero = (HeroId)Mathf.Clamp(c.hero, 0, Defs.HeroCount - 1);
                 HeroId[] lu = ParseLineup(c.lineup, hero);
                 int[] lvs = ParseLineupLv(c.lineupLv, lu.Length, Mathf.Max(1, c.cleared / 2 + 1));
-                int bonus = LocalLikeBonus("c_" + c.userId);
                 all.Add(new Entry
                 {
                     Id = "c_" + c.userId,
-                    Name = string.IsNullOrEmpty(c.name) ? "热心村民" : c.name,
-                    Avatar = NormalizeAvatarUrl(c.avatar),
-                    Gender = c.gender == 1 || c.gender == 2 ? c.gender : 0,
+                    UserId = c.userId ?? "",
+                    Name = string.IsNullOrEmpty(c.name) ? "村口乡亲" : c.name,
+                    Avatar = c.avatar ?? "",
                     Cleared = c.cleared,
                     Stars = c.stars,
                     Power = Mathf.Max(0, c.power),
+                    EscortStage = Mathf.Max(0, c.escortStage),
+                    EscortPorters = Mathf.Max(0, c.escortPorters),
                     Hero = hero,
                     LordLv = Mathf.Max(1, c.lordLv),
                     EquipSum = c.equipSum,
                     Lineup = lu,
                     LineupLv = lvs,
-                    Likes = Mathf.Max(0, c.likes) + bonus,
+                    Likes = Mathf.Max(0, c.likes),
                     IsMe = false,
                     IsCloud = true,
                     TieOrder = i,
                 });
             }
 
-            if (remoteMyLikes > me.Likes) me.Likes = remoteMyLikes;
-            all.Add(me);
+            me.Likes = Mathf.Max(0, remoteMyLikes);
+            _myServerLikes = me.Likes;
+            if (meServerIndex >= 0) me.TieOrder = meServerIndex;
+
+            bool meEligible = board != BoardEscort || me.EscortPorters > 0;
+            // 编辑器预览时若云端已有真实玩家，不把编辑器测试存档插进全服榜面，只在底部栏展示本机进度
+            bool insertMe = meEligible && (CanWriteProdRank || Profile.Volatile || Application.isBatchMode);
+            if (insertMe) all.Add(me);
 
             if (board == BoardPower)
             {
                 all.Sort((a, b) =>
                 {
                     int cmp = b.Power.CompareTo(a.Power);
-                    if (cmp != 0) return cmp;
-                    cmp = b.Cleared.CompareTo(a.Cleared);
+                    return cmp != 0 ? cmp : a.TieOrder.CompareTo(b.TieOrder);
+                });
+            }
+            else if (board == BoardEscort)
+            {
+                all.Sort((a, b) =>
+                {
+                    int sa = a.EscortPorters > 0 ? Mathf.Max(1, a.EscortStage) * 1000 + a.EscortPorters : 0;
+                    int sb = b.EscortPorters > 0 ? Mathf.Max(1, b.EscortStage) * 1000 + b.EscortPorters : 0;
+                    int cmp = sb.CompareTo(sa);
                     return cmp != 0 ? cmp : a.TieOrder.CompareTo(b.TieOrder);
                 });
             }
@@ -536,22 +533,27 @@ namespace Liangshan
                     int cmp = b.Cleared.CompareTo(a.Cleared);
                     if (cmp != 0) return cmp;
                     cmp = b.Stars.CompareTo(a.Stars);
-                    if (cmp != 0) return cmp;
-                    cmp = b.Power.CompareTo(a.Power);
                     return cmp != 0 ? cmp : a.TieOrder.CompareTo(b.TieOrder);
                 });
             }
 
-            int localRank = 1;
-            for (int i = 0; i < all.Count; i++)
-                if (all[i].IsMe) { localRank = i + 1; break; }
-
-            if (cloudCount >= 50 && localRank > 50)
+            if (!insertMe)
             {
-                all.RemoveAll(e => e.IsMe);
-                myRank = serverRank > 0 ? serverRank : 0;
+                myRank = meEligible && serverRank > 0 ? serverRank : 0;
             }
-            else myRank = localRank;
+            else
+            {
+                int localRank = 1;
+                for (int i = 0; i < all.Count; i++)
+                    if (all[i].IsMe) { localRank = i + 1; break; }
+
+                if (cloudCount >= 50 && localRank > 50)
+                {
+                    all.RemoveAll(e => e.IsMe);
+                    myRank = serverRank > 0 ? serverRank : 0;
+                }
+                else myRank = localRank;
+            }
 
             if (all.Count > 50) all.RemoveRange(50, all.Count - 50);
             return all;
@@ -576,29 +578,90 @@ namespace Liangshan
             return r;
         }
 
-        static string LikeDayKey => "cunkou_liked_" + Profile.Today;
+        static string LikeDayKey => "cunkou_liked_v2_" + Profile.Today;
+
+        static void EnsureLikedLoaded()
+        {
+            int today = Profile.Today;
+            if (_likedDayLoaded == today) return;
+            _likedDayLoaded = today;
+            LikedTodayIds.Clear();
+            string raw = PlayerPrefs.GetString(LikeDayKey, "");
+            if (string.IsNullOrEmpty(raw)) return;
+            var parts = raw.Split('|');
+            for (int i = 0; i < parts.Length; i++)
+                if (!string.IsNullOrEmpty(parts[i])) LikedTodayIds.Add(parts[i]);
+        }
+
+        static void SaveLikedToday()
+        {
+            EnsureLikedLoaded();
+            if (LikedTodayIds.Count == 0) return;
+            var sb = new StringBuilder("|");
+            foreach (var id in LikedTodayIds)
+                sb.Append(id).Append('|');
+            PlayerPrefs.SetString(LikeDayKey, sb.ToString());
+            PlayerPrefs.Save();
+        }
+
+        static void SyncLikedTodayFromServer(string[] targetIds)
+        {
+            EnsureLikedLoaded();
+            if (targetIds == null || targetIds.Length == 0) return;
+            bool added = false;
+            for (int i = 0; i < targetIds.Length; i++)
+            {
+                string uid = targetIds[i];
+                if (!string.IsNullOrEmpty(uid) && LikedTodayIds.Add(uid))
+                    added = true;
+            }
+            if (added) SaveLikedToday();
+        }
+
+        static string ExtractTargetUid(string entryId)
+        {
+            if (string.IsNullOrEmpty(entryId)) return "";
+            return entryId.StartsWith("c_", StringComparison.Ordinal) ? entryId.Substring(2) : entryId;
+        }
 
         public static bool HasLikedToday(string entryId)
         {
-            if (string.IsNullOrEmpty(entryId)) return false;
-            string raw = PlayerPrefs.GetString(LikeDayKey, "");
-            return raw.Contains("|" + entryId + "|");
+            string uid = ExtractTargetUid(entryId);
+            if (string.IsNullOrEmpty(uid) || uid == "me") return false;
+            EnsureLikedLoaded();
+            return LikedTodayIds.Contains(uid);
         }
 
-        static int LocalLikeBonus(string entryId) => PlayerPrefs.GetInt("cunkou_lk_" + entryId, 0);
+        static void PatchCachedLikes(string targetUid, int likes)
+        {
+            if (string.IsNullOrEmpty(targetUid)) return;
+            foreach (var kv in RemoteCache)
+            {
+                var rows = kv.Value;
+                if (rows == null) continue;
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    if (rows[i] != null && rows[i].userId == targetUid)
+                        rows[i].likes = Mathf.Max(0, likes);
+                }
+            }
+        }
 
-        public static bool TryLike(Entry e, out List<Item> reward)
+        public static LikeResult TryLike(Entry e, out List<Item> reward, Action<int> onServerSynced = null)
         {
             reward = null;
-            if (e == null || HasLikedToday(e.Id)) return false;
+            if (e == null) return LikeResult.Invalid;
+            if (e.IsMe) return LikeResult.SelfNotAllowed;
 
-            string cur = PlayerPrefs.GetString(LikeDayKey, "|");
-            PlayerPrefs.SetString(LikeDayKey, cur + e.Id + "|");
-            if (e.IsMe)
-                PlayerPrefs.SetInt("cunkou_my_likes_bonus", PlayerPrefs.GetInt("cunkou_my_likes_bonus", 0) + 1);
-            else
-                PlayerPrefs.SetInt("cunkou_lk_" + e.Id, LocalLikeBonus(e.Id) + 1);
+            string uid = !string.IsNullOrEmpty(e.UserId) ? e.UserId : ExtractTargetUid(e.Id);
+            if (string.IsNullOrEmpty(uid)) return LikeResult.Invalid;
+            EnsureLikedLoaded();
+            if (LikedTodayIds.Contains(uid)) return LikeResult.AlreadyLiked;
+
+            LikedTodayIds.Add(uid);
+            SaveLikedToday();
             e.Likes++;
+            PatchCachedLikes(uid, e.Likes);
 
             var s = Profile.S;
             if (s.RankLikes < Meta.RankLikesMax)
@@ -608,19 +671,32 @@ namespace Liangshan
                 foreach (var it in reward) Meta.Give(s, it);
                 Profile.Save();
             }
-            else PlayerPrefs.Save();
 
-            if (e.IsCloud && !e.IsMe && e.Id.StartsWith("c_") && !Profile.Volatile && !Application.isBatchMode)
-            {
-                string uid = e.Id.Substring(2);
-                It.StartCoroutine(It.CoLike(uid));
-            }
-            return true;
+            if (e.IsCloud && CanWriteProdRank)
+                It.StartCoroutine(It.CoLike(uid, e, onServerSynced));
+
+            return LikeResult.Ok;
         }
 
-        IEnumerator CoLike(string targetUserId)
+        IEnumerator CoLike(string targetUserId, Entry entry, Action<int> onServerSynced)
         {
-            yield return Backend.CallRaw(CloudConfig.RankLikePath, JsonUtility.ToJson(new LikeBody { targetId = targetUserId }), (_, __, ___) => { });
+            long status = 0;
+            string text = null;
+            yield return Backend.CallRaw(CloudConfig.RankLikePath, JsonUtility.ToJson(new LikeBody { targetId = targetUserId }),
+                (st, txt, _) => { status = st; text = txt; });
+            if (status != 200 || string.IsNullOrEmpty(text)) yield break;
+            try
+            {
+                var reply = JsonUtility.FromJson<LikeReply>(text);
+                if (reply != null && reply.ok && reply.data != null && reply.data.likes >= 0)
+                {
+                    int authoritative = reply.data.likes;
+                    if (entry != null) entry.Likes = authoritative;
+                    PatchCachedLikes(targetUserId, authoritative);
+                    onServerSynced?.Invoke(authoritative);
+                }
+            }
+            catch (Exception) { }
         }
     }
 }

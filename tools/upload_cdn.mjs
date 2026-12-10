@@ -113,7 +113,11 @@ async function cos(method, objectPath, body = null, headers = {}, timeoutMs = 60
 
 function contentType(file) {
   const ext = path.extname(file).toLowerCase();
-  return ext === '.mp3' ? 'audio/mpeg' : ext === '.json' ? 'application/json' : 'application/octet-stream';
+  if (ext === '.mp3') return 'audio/mpeg';
+  if (ext === '.json') return 'application/json';
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.png') return 'image/png';
+  return 'application/octet-stream';
 }
 
 function scan() {

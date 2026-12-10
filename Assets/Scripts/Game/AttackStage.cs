@@ -63,7 +63,7 @@ namespace Liangshan
             _open = true;
         }
 
-        /// <summary>uiFrom、uiTo 是界面层的本地坐标，和主界面量好汉、首领位置用的同一套。</summary>
+        /// <summary>uiFrom、uiTo 是界面层的本地坐标，和主界面量乡亲、首领位置用的同一套。</summary>
         public void Fire(HeroId hero, ShotKind kind, Vector2 uiFrom, Vector2 uiTo, float delay)
         {
             if (!_open) return;
@@ -77,10 +77,11 @@ namespace Liangshan
                 From = new V2(a.x, a.y),
                 To = new V2(b.x, b.y),
                 T = -delay,
-                Dur = Battle.ShotDur(kind, Vector2.Distance(a, b)),
+                Dur = Battle.ShotDur(kind, Vector2.Distance(a, b), Defs.Hero(hero).Kind == Role.Mage),
             };
-            _shots.Add(s);
-            _views.Add(new BattleView.ShotView(s, _world));
+                var v = new BattleView.ShotView(s, _world);
+                _shots.Add(s);
+                _views.Add(v);
         }
 
         void Update()

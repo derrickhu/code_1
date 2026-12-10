@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Liangshan
 {
-    /// <summary>战场表现：寨墙格子上的好汉、官军、弹道、命中特效、拖拽合成。规则全在 Sim.Battle，这里只读状态、播事件。</summary>
+    /// <summary>战场表现：防线格子上的乡亲、外星军、弹道、命中特效、拖拽合成。规则全在 Sim.Battle，这里只读状态、播事件。</summary>
     public sealed class BattleView : MonoBehaviour
     {
         public Battle B { get; private set; }
@@ -14,6 +14,8 @@ namespace Liangshan
         public float Speed = 1f;
         public bool Paused;
         public bool Tutorial;
+        public bool AutoHostOn;
+        readonly AutoHost _autoHost = new AutoHost();
 
         /// <summary>屏幕底边的世界 y。9:16 时是 -9.6，更高的屏更低。</summary>
         public float Bottom { get; private set; }
@@ -39,8 +41,9 @@ namespace Liangshan
         int _coinsFlying;
         float _hitSfxGap, _bowGap;
 
-        // 拖拽
+        // 拖拽（v1.0.12：补充依次点击两位同名乡亲二合的无障碍兜底）
         int _dragFrom = -1;
+        int _tapMergeSrc = -1;
         bool _pressing;
         Vector2 _pressPos;
         float _pressTime;
@@ -50,7 +53,10 @@ namespace Liangshan
         public void Begin(int seed, LevelDef stage, Loadout lo, bool tutorial)
         {
             Tutorial = tutorial;
+            AutoHostOn = false;
+            _autoHost.Reset();
             B = new Battle(seed, lo.Lineup, stage, lo);
+            B.ScriptedTutorial = tutorial;
             Bottom = -9.6f;
             _world = new GameObject("World").transform;
             _world.SetParent(transform, false);
@@ -69,7 +75,7 @@ namespace Liangshan
 
         /// <summary>
         /// 背景按屏幕铺满（以墙脚接缝为锚等比放大）。高屏背景跟着变高，城门上移，
-        /// 所以停止线以上的官军在渲染时同比例拉长，出生点始终对准城门。
+        /// 所以停止线以上的外星军在渲染时同比例拉长，出生点始终对准城门。
         /// </summary>
         /// <summary>背景图的版式（1080×1920 像素坐标）：墙脚接缝、两个门洞的中心 x、门洞宽、门楣和门槛的 y。</summary>
         readonly struct BgLayout
@@ -139,8 +145,8 @@ namespace Liangshan
             {
                 _root = new GameObject("gate").transform;
                 _root.SetParent(parent, false);
-                _void = WorldFx.Spr(_root, Art.SoftDot, Vector2.zero, 1f, -92, new Color(0.06f, 0.12f, 0.22f, 0.36f), "void");
-                _glow = WorldFx.Additive(WorldFx.Spr(_root, Art.SoftDot, Vector2.zero, 1f, -90, new Color(0.28f, 0.92f, 1.0f, 0f), "glow"));
+                _void = WorldFx.Spr(_root, Art.SoftDot, Vector2.zero, 1f, -92, new Color(0.03f, 0.04f, 0.07f, 0.65f), "void");
+                _glow = WorldFx.Additive(WorldFx.Spr(_root, Art.SoftDot, Vector2.zero, 1f, -90, new Color(1f, 0.62f, 0.24f, 0f), "glow"));
             }
 
             public void Place(Vector2 bottom, float w, float h)
@@ -163,7 +169,7 @@ namespace Liangshan
                 float prev = _open;
                 _open = Mathf.MoveTowards(_open, want ? 1f : 0f, Time.deltaTime * (want ? 3.4f : 1.8f));
                 float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 9f);
-                _glow.color = new Color(0.28f, 0.92f, 1.0f, 0.26f * _open * pulse);
+                _glow.color = new Color(1f, 0.64f, 0.28f, 0.24f * _open * pulse);
                 if (prev > 0.02f && _open <= 0f)
                     WorldFx.I.Dust(_bottom + new Vector2(0, -0.05f), _w * 0.95f, DustCol.A(0.38f), 0.45f, 95);
             }
@@ -197,29 +203,40 @@ namespace Liangshan
             shade.color = new Color(0.05f, 0.09f, 0.16f, 0.28f);
             shade.flipY = true;
 
-            // 寨墙：玄青条石城垣 + 两侧角楼，走道对齐基础格那一行。
+            // 防线：玄青条石城垣 + 两侧角楼，走道对齐基础格那一行。
             _wall = WorldFx.Spr(_world, Art.Img("wall"), new Vector2(0, -5.22f), WallW, 100, null, "wall");
             WorldFx.Block(_world, Art.GroundShadow, new Vector2(0, -6.12f), new Vector2(WallW * 1.04f, 0.72f), 95, new Color(0.05f, 0.09f, 0.16f, 0.34f), "wallShadow");
 
             // 底座三件：左改装手提箱、中鎏金八角星台（村长裁去空白留白后挺拔坐镇台心，头顶严控在绿血条底线以下绝不遮挡）、右摇人警铃大喇叭。
             float py = PropY;
-            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(-3.04f, py - 0.88f), 1f, 58, new Color(0.04f, 0.08f, 0.15f, 0.42f), "bookShadow")
+            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(-3.04f, py - 0.88f), 1f, 58, new Color(0.02f, 0.05f, 0.09f, 0.50f), "bookShadow")
                 .transform.localScale = new Vector3(2.35f, 0.82f, 1f);
-            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(3.04f, py - 0.88f), 1f, 58, new Color(0.04f, 0.08f, 0.15f, 0.42f), "drumShadow")
+            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(3.04f, py - 0.88f), 1f, 58, new Color(0.02f, 0.05f, 0.09f, 0.50f), "drumShadow")
                 .transform.localScale = new Vector3(2.45f, 0.85f, 1f);
-            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(0, py - 0.96f), 1f, 58, new Color(0.04f, 0.08f, 0.15f, 0.48f), "throneShadow")
-                .transform.localScale = new Vector3(3.05f, 1.06f, 1f);
+            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(0, py - 0.96f), 1f, 58, new Color(0.02f, 0.05f, 0.09f, 0.56f), "throneShadow")
+                .transform.localScale = new Vector3(2.95f, 1.02f, 1f);
             WorldFx.Spr(_world, Art.Img("b_throne_base"), new Vector2(0, py - 0.36f), 2.62f, 62, null, "throneBase");
             ThroneAura = WorldFx.Spr(_world, Art.Img("throne_aura"), new Vector2(0, py - 0.34f), 2.56f, 63, Color.white.A(0.75f), "throneAura");
             const float feetY = -0.50f;
-            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(0, py + feetY + 0.03f), 1f, 298, new Color(0.05f, 0.09f, 0.16f, 0.48f), "leaderShadow")
+            const float lordX = 0f;
+            WorldFx.Spr(_world, Art.GroundShadow, new Vector2(lordX, py + feetY + 0.03f), 1f, 298, new Color(0.05f, 0.09f, 0.16f, 0.48f), "leaderShadow")
                 .transform.localScale = new Vector3(1.42f, 0.38f, 1f);
             Book = WorldFx.Spr(_world, Art.Img("prop_book"), new Vector2(-3.04f, py - 0.18f), 2.16f, 300, null, "book").transform;
             BookLit = WorldFx.Spr(Book, Art.Img("prop_book_lit"), Vector2.zero, 1f, 301, Color.white.A(0f), "bookLit");
             BookAura = WorldFx.Spr(Book, Art.SoftDot, new Vector2(0f, 0.24f), 0.72f, 302, Pal.Hex("68F4FF").A(0f), "bookAura");
             BookAura.sharedMaterial = WorldFx.AddMat;
             BookAura.transform.localScale = new Vector3(0.82f, 0.56f, 1f);
-            Leader = WorldFx.Spr(_world, Art.Img("prop_songjiang"), new Vector2(0, py + 0.28f), 2.22f, 301, null, "songjiang").transform;
+            // 防线统帅同步换装：默认沿用 prop_songjiang，穿戴新皮肤时切换对应村长皮肤并附加专属底光
+            int lordSkin = B != null ? B.Lo.LordSkin : 0;
+            bool customSkin = lordSkin > 0 && lordSkin < Meta.LordSkinCount;
+            float lordScale = customSkin ? 2.18f : 2.22f;
+            if (customSkin)
+            {
+                var sc = Pal.Hex(Meta.LordSkins[lordSkin].TintHex);
+                var aura = WorldFx.Spr(_world, Art.SoftDot, new Vector2(lordX, py + 0.18f), 2.1f, 299, sc.A(0.42f), "leaderSkinAura");
+                aura.sharedMaterial = WorldFx.AddMat;
+            }
+            Leader = WorldFx.Spr(_world, Art.Img(Meta.LordBattleArt(lordSkin)), new Vector2(lordX, py + 0.28f), lordScale, 301, null, "songjiang").transform;
             Drum = WorldFx.Spr(_world, Art.Img("prop_drum"), new Vector2(3.04f, py - 0.14f), 2.26f, 300, null, "drum").transform;
         }
 
@@ -255,7 +272,7 @@ namespace Liangshan
             }
         }
 
-        /// <summary>选中好汉时在地面画攻击范围圈。远程好汉打到 EngageY，近战按 Range 从停止线算。</summary>
+        /// <summary>选中乡亲时在地面画攻击范围圈。远程乡亲打到 EngageY，近战按 Range 从停止线算。</summary>
         public void ShowRange(Slot s, float secs)
         {
             if (s.Unit == null) return;
@@ -364,10 +381,16 @@ namespace Liangshan
             WorldFx.Spr(_world, Art.Img("b_pedestal"), p, w, 60, null, "pedestal");
         }
 
+        public void SyncAllSlotsForQa()
+        {
+            foreach (var s in _slots) s.Sync(false);
+        }
+
         SlotView AddSlotView(Slot s, bool animate)
         {
             var v = new SlotView(this, s, _world);
             _slots.Add(v);
+            if (s.Unit != null) v.Sync(false);
             if (animate)
             {
                 Tween.Pop(v.Root, 0.4f);
@@ -378,6 +401,8 @@ namespace Liangshan
 
         // ---------------- 主循环 ----------------
 
+        float _awakenSlowT;
+
         void Update()
         {
             if (B == null) return;
@@ -385,13 +410,30 @@ namespace Liangshan
             TickRange();
             TickMark();
             foreach (var d in _doors) d?.Tick();
-            bool frozen = Paused || Hud.Blocking;
+            bool frozen = Paused || (Hud != null && Hud.Blocking);
             bool running = B.Phase == Phase.Running && !frozen;
-            Time.timeScale = frozen ? 0f : Speed * SlowMo();
+            if (!frozen && _awakenSlowT > 0f) _awakenSlowT = Mathf.Max(0f, _awakenSlowT - Time.unscaledDeltaTime);
+            float guideMul = Hud != null ? Hud.GuideSlowMo : 1f;
+            float awakenMul = _awakenSlowT > 0f ? 0.22f : 1f;
+            Time.timeScale = frozen ? 0f : Speed * SlowMo() * guideMul * awakenMul;
             if (running)
             {
                 float dt = Mathf.Min(Time.deltaTime, 0.05f);
                 if (Auto != null) Auto.Step(B, dt);
+                else if (AutoHostOn)
+                {
+                    if (!Meta.HasAutoHost(Profile.S, Profile.Today, Profile.Now))
+                    {
+                        AutoHostOn = false;
+                        Hud?.OnAutoHostExpired();
+                    }
+                    else if (!_pressing && _dragFrom < 0 && _autoHost.Step(B, dt, out bool didMerge, out int _, out int toSl)
+                        && didMerge && toSl >= 0 && toSl < B.Slots.Count)
+                    {
+                        WorldFx.I.Sparks(Art.Img("fx_star"), B.Slots[toSl].Pos.ToV() + new Vector2(0, 0.35f),
+                            5, 0.24f, 2.2f, Pal.Hex("7CFFB2"), 0.40f, 9120, 1.8f, true);
+                    }
+                }
                 B.Update(dt);
             }
 
@@ -414,7 +456,7 @@ namespace Liangshan
         const float SlowFloor = 0.3f, SlowHold = 0.32f, SlowBack = 0.4f;
 
         /// <summary>
-        /// 剑气出手时的子弹时间：按真实时间压到 0.3 倍，停一下再缓回来。
+        /// 扩音声波出手时的子弹时间：按真实时间压到 0.3 倍，停一下再缓回来。
         /// 模拟和特效一起放慢，伤害照旧和刃口同步，数值不受影响。
         /// </summary>
         float SlowMo()
@@ -432,7 +474,6 @@ namespace Liangshan
             Time.timeScale = 1f;
             foreach (var kv in _enemies) kv.Value.DropLayerText();
             foreach (var sv in _slots) sv.DropBuffBar();
-            WorldFx.I?.ClearAll();
             if (Hud) Destroy(Hud.gameObject);
         }
 
@@ -458,7 +499,7 @@ namespace Liangshan
                         fx.Flash(p + new Vector2(0, 0.3f), 1.8f, c.A(0.45f), 0.25f);
                         fx.Sparks(Art.Img("fx_star"), p + new Vector2(0, 0.2f), 6, 0.28f, 2.6f, Color.white, 0.5f, 9100, 2f, true);
                         Tween.Punch(Drum, 0.2f, 0.12f);
-                        Sfx.Play(Snd.Summon, 0.78f);
+                        Sfx.Play(Snd.Summon, 0.55f);
                         Hud.OnSummon();
                         break;
                     }
@@ -474,12 +515,25 @@ namespace Liangshan
                         fx.LightPool(p + new Vector2(0, -0.3f), full ? 3.2f : 2.4f, c.A(0.85f), 0.55f, 159);
                         fx.Sparks(Art.Img("fx_star"), p + new Vector2(0, 0.3f), full ? 14 : 8, 0.32f, 3.4f, Color.white, 0.6f, 9100, 2f, true);
                         Jolt(p + new Vector2(0, 1.2f), full ? 3.4f : 1.9f, full ? 1.5f : 0.9f, Vector2.up);
-                        if (full) fx.Shake(0.12f, 0.25f);
+                        if (full)
+                        {
+                            fx.Shake(0.14f, 0.28f);
+                            if (Defs.HasStar4Form(e.Hero))
+                            {
+                                // v1.2.0 B2：前 8 位主 C 满星觉醒 0.25s 史诗定格变身演出 + 觉醒水墨切镜
+                                TriggerStar4AwakenShow(e.Hero, p);
+                            }
+                            else
+                            {
+                                Hud?.ShowCutIn(e.Hero, Defs.Star4Title(e.Hero), "满 星 觉 醒 变 身");
+                            }
+                        }
                         fx.Say(p + new Vector2(0, 0.95f), StarText(e.Value), WorldFx.Tx.Buff, c, 1.3f);
                         var trait = StarTraits.At(Defs.Hero(e.Hero), e.Value);
                         if (trait != null) fx.Say(p + new Vector2(0, 1.55f), $"解锁「{trait.Name}」", WorldFx.Tx.Skill, Pal.Hex("FFC63A"), 0.85f);
-                        Sfx.Play(Snd.Merge, 0.86f, 0.94f + e.Value * 0.07f);
+                        Sfx.Play(Snd.Merge, 0.7f, 0.9f + e.Value * 0.06f);
                         LastMergeTime = Time.unscaledTime;
+                        Hud?.OnTutorialMerge(e.Value);
                         MergesDone++;
                         break;
                     }
@@ -548,13 +602,20 @@ namespace Liangshan
                         break;
                     case Ev.LordSkill:
                         OnLordSkill(e);
+                        Hud?.OnTutorialLordSkill();
                         break;
                     case Ev.Rally:
-                        Hud.Banner("流动红旗 · 村威", $"防线告急！全场外星军被震慑 {e.Radius:0.#} 秒", Pal.Hex("D89A1A"), "ic_flag", true);
-                        fx.Ring(new Vector2(0, -4.5f), 9f, Pal.Gold, 0.8f);
-                        fx.ScreenFlash(Pal.Hex("FFE2A0").A(0.3f), 0.35f);
+                        Hud.Banner("天罡战氅 · 罡风护主", $"防线告急！全场外星军被震慑 {e.Radius:0.#} 秒并获护盾", Pal.Hex("2D88C8"), "eq_cloak", true);
+                        fx.Ring(new Vector2(0, -4.5f), 9f, Pal.Hex("6AD8FF"), 0.8f);
+                        fx.ScreenFlash(Pal.Hex("A8E6FF").A(0.28f), 0.35f);
                         fx.Shake(0.12f, 0.3f);
                         Sfx.Play(Snd.Drum, 0.9f);
+                        break;
+                    case Ev.CastleMech:
+                        OnCastleMech(e, p);
+                        break;
+                    case Ev.LordAvatar:
+                        OnLordAvatar(e, p);
                         break;
                     case Ev.WaveStart:
                         Hud.OnWave(e.Value);
@@ -574,15 +635,17 @@ namespace Liangshan
                         OnBossSkill(e, p);
                         break;
                     case Ev.Explode when e.Value == 1:
-                        // 爆裂箭：清脆轻盈的箭镝火药小爆花（严贴 0.95 格半径，绝不混用重炮蘑菇云）
+                        // 爆裂箭：清脆轻盈的箭镝火药小爆花（严贴 0.95 格半径，配专属黑火药箭镝脆爆声，绝不混用重炮巨响）
                         ArrowBlast(p, e.Radius, Defs.Hero(e.Hero));
                         if (_hitSfxGap <= 0) { Sfx.Play(Snd.ArrowBlast, 0.46f); _hitSfxGap = 0.08f; }
                         break;
                     case Ev.Explode when e.Value == 2:
+                        // 火系觉醒灼烧阵亡连环爆燃：纯粹的油火蹿燃冲击环与飞溅火星（配烈焰蹿起声，无炸弹碎石声）
                         FlamePop(p, e.Radius);
                         if (_hitSfxGap <= 0) { Sfx.Play(Snd.FireBeam, 0.42f, 1.06f); _hitSfxGap = 0.08f; }
                         break;
                     case Ev.Explode when e.Value == 3:
+                        // 投石车巨石砸墙：纯岩石崩裂与扬尘，不画火药蘑菇云，不播火药炸弹声
                         fx.Dust(p, e.Radius * 1.55f, DustCol.A(0.65f), 0.52f);
                         fx.Debris(p, 5, 0.22f, 2.4f);
                         fx.Decal(Art.Img("fx_crack"), p, e.Radius * 1.2f, new Color(0.12f, 0.09f, 0.07f, 0.5f), 1.4f, 0.5f, 91);
@@ -628,18 +691,18 @@ namespace Liangshan
                         Sfx.Play(Snd.Magic, 0.35f, 0.75f);
                         break;
                     case Ev.Guard:
-                        fx.Say(p + new Vector2(0, 1.3f), e.Value > 0 ? "偏折" : "晶片碎", WorldFx.Tx.Status, Pal.Hex("E8D8A0"));
+                        fx.Say(p + new Vector2(0, 1.3f), e.Value > 0 ? "格挡" : "晶片碎", WorldFx.Tx.Status, Pal.Hex("E8D8A0"));
                         if (e.Value == 0) fx.Debris(p + new Vector2(0, 0.4f), 5, 0.2f, 2f);
                         if (e.Value == 0) Sfx.Play(Snd.Chop, 0.52f, 1.12f);
                         else Sfx.Play(Snd.ShieldBlock, 0.46f);
                         break;
                     case Ev.Blink:
                         fx.Smoke(p + new Vector2(0, 0.4f), 3, 0.5f, new Color(0.45f, 0.45f, 0.5f, 0.6f), 0.4f, 0.1f, 0.3f, 9150);
-                        fx.Say(p + new Vector2(0, 1.3f), "闪现", WorldFx.Tx.Status, Pal.Hex("C8D0DA"));
+                        fx.Say(p + new Vector2(0, 1.3f), "闪避", WorldFx.Tx.Status, Pal.Hex("C8D0DA"));
                         Sfx.Play(Snd.Dart, 0.35f, 1.3f);
                         break;
                     case Ev.Berserk:
-                        fx.Say(p + new Vector2(0, 1.4f), "红温过载", WorldFx.Tx.Skill, Pal.Hex("FF5040"), 0.9f);
+                        fx.Say(p + new Vector2(0, 1.4f), "拼命", WorldFx.Tx.Skill, Pal.Hex("FF5040"), 0.9f);
                         fx.Ring(p + new Vector2(0, 0.5f), 1.1f, Pal.Hex("FF5040"), 0.4f);
                         Sfx.Play(Snd.Warn, 0.3f, 1.5f);
                         break;
@@ -671,15 +734,39 @@ namespace Liangshan
                         fx.ScreenFlash(Pal.Hex("FFE296").A(0.16f), 0.26f);
                         fx.Shake(0.08f, 0.2f);
                         Sfx.Play(Snd.Awaken, 0.88f);
-                        string why = e.Value == 0 ? "本命奥义觉醒" : "三词条奥义觉醒";
-                        string sub = hd.Buff.HasValue
-                            ? why + "\n光环与加持 +40% · 攻速 +20%"
-                            : why + "\n终伤 +45% · 攻速 +20% · 每3轮弹幕";
-                        Hud.Banner($"{hd.Name} · {kit.FinisherName}", sub, Pal.Gold, hd.Art, true);
+                        string why = e.Value == 0 ? "本 命 奥 义 觉 醒" : "三 词 条 觉 醒";
+                        Hud.ShowCutIn(e.Hero, kit.FinisherName, why);
+                        break;
+                    }
+                    case Ev.ComboMilestone:
+                        Sfx.Play(Snd.Jackpot, 0.55f, 0.94f + Mathf.Clamp(e.Slot, 1, 4) * 0.08f);
+                        fx.ScreenFlash(Pal.Hex("FFE288").A(0.14f), 0.22f);
+                        Hud?.OnComboMilestone(e.Value, e.Slot);
+                        break;
+                    case Ev.BoonOffer:
+                        Sfx.Play(Snd.Reveal, 0.65f);
+                        break;
+                    case Ev.WallRescue:
+                    {
+                        for (int ri = 0; ri < 5; ri++)
+                        {
+                            var ep = new Vector2(-3.2f + ri * 1.6f, -2.1f + (ri % 2 == 0 ? 0.5f : 1.7f));
+                            Explosion(ep, 1.75f, 1.35f, 4);
+                            fx.FirePool(ep, 1.55f, Pal.Hex("FF5218"), Pal.Hex("FFE47A"), 2.4f);
+                        }
+                        fx.GroundWave(new Vector2(0f, -3.4f), 5.6f, Pal.Hex("FF7E24"), 0.65f, 159, 0.45f);
+                        fx.ScreenFlash(Pal.Hex("FFB860").A(0.32f), 0.35f);
+                        fx.Shake(0.24f, 0.45f);
+                        Sfx.Play(Snd.UltBomb, 0.92f);
+                        Sfx.PlayVoice("vo_rescue", 1.0f, true);
+                        Hud?.Banner("村口防线 · 拖拉机火攻",
+                            e.Value >= 2 ? "超级辣椒火清屏 · 防线紧急回复 +35% 血量！" : "拖拉机连喷辣椒火油 · 全场外星人击退眩晕！",
+                            Pal.Hex("E85420"), "fx_fireball", true);
                         break;
                     }
                     case Ev.Sig:
                     {
+                        var hd = Defs.Hero(e.Hero);
                         var kit = HeroKits.Of(e.Hero);
                         var sigCol = Pal.Hex("C882FF");
                         fx.Rune(p + new Vector2(0, -0.30f), Art.Img("fx_sig_crest"), 1.85f, Color.white.A(0.92f), 0.65f, -85f, 158, 0.42f, true);
@@ -707,13 +794,14 @@ namespace Liangshan
                         break;
                     case Ev.Victory:
                         foreach (var s in _slots) s.Cheer();
+                        Sfx.PlayVoice("vo_songjiang_win", 0.95f, true);
                         break;
                 }
             }
             B.Events.Clear();
         }
 
-        /// <summary>出手瞬间在英雄身上的小闪光，让攻击有“发力点”。</summary>
+        /// <summary>出手瞬间在英雄身上的发力光效：按稀有（清爽点亮）→ 史诗（元素气场）→ 传说（装备震环+星芒）三档分层。</summary>
         void Muzzle(BattleEvent e)
         {
             var fx = WorldFx.I;
@@ -721,81 +809,100 @@ namespace Liangshan
             var dir = (e.Pos.ToV() - sp).normalized;
             var hand = sp + new Vector2(0, 0.25f) + dir * 0.32f;
             var d = Defs.Hero(e.Hero);
-            int rar = d.Rarity;
-            Color rarCol = rar >= 4 ? Pal.Hex("FFD042") : rar == 3 ? Pal.Hex("B668FF") : Pal.Hex("7EC8FF");
-            var tint = d.Tint != null ? Pal.Hex(d.Tint) : rarCol;
-
-            // 三档品质出手气场分层：稀有(R2)干脆利落，史诗(R3)紫芒蓄势气环，传说(R4)金辉震地波+星芒迸发！
-            if (rar >= 4)
-            {
-                fx.GroundWave(sp + new Vector2(0, -0.28f), 1.15f, Color.Lerp(Pal.Gold, tint, 0.45f).A(0.75f), 0.34f, 159, 0.42f);
-                fx.Glint(hand + new Vector2(0, 0.08f), 1.38f, Pal.Hex("FFF6C8"), 0.18f, 9465);
-                fx.SparkStreaks(hand, 5, 0.30f, 4.4f, Color.Lerp(Pal.Gold, tint, 0.5f), 0.20f, 9462, 2f, dir, 48f);
-            }
-            else if (rar == 3)
-            {
-                fx.Ring(hand, 0.48f, Color.Lerp(Pal.Hex("B668FF"), tint, 0.55f).A(0.72f), 0.22f, 9455);
-                fx.Glint(hand + new Vector2(0, 0.06f), 0.96f, Color.Lerp(tint, Color.white, 0.55f), 0.15f, 9462);
-                fx.SparkStreaks(hand, 3, 0.22f, 3.4f, tint, 0.17f, 9460, 2f, dir, 40f);
-            }
-
+            var tint = d.Tint != null ? Pal.Hex(d.Tint) : Color.white;
             switch (d.Shot)
             {
                 case ShotKind.Arrow:
-                    if (e.Hero == HeroId.HuaRong)
-                        fx.Smoke(hand, 1, 0.38f, Pal.Hex("E8E0FF").A(0.42f), 0.26f, 0.05f, 0.15f, 9452);
-                    else if (e.Hero == HeroId.YanQing)
-                        fx.Ring(hand, 0.62f, Pal.Hex("64F4FF").A(0.85f), 0.20f, 9464);
-                    else if (rar <= 2)
-                        fx.Glint(hand, 0.62f, tint.A(0.85f), 0.12f, 9455);
+                    if (d.Rarity >= 4)
+                    {
+                        // 传说·小燕子连弩：鎏金机巧弦响星芒 + 顺向金羽火星
+                        fx.Glint(hand, 1.18f, Pal.Hex("FFE680"), 0.15f, 9462);
+                        fx.SparkStreaks(hand, 3, 0.24f, 4.2f, Pal.Hex("FFD248"), 0.18f, 9461, 2f, dir, 28f);
+                    }
+                    else if (d.Rarity == 3)
+                    {
+                        // 史诗·华木匠穿云箭：翠青银芒开弓气环
+                        fx.Glint(hand, 0.95f, Pal.Hex("B8FFF0"), 0.14f, 9462);
+                        fx.Ring(hand, 0.42f, Pal.Hex("58F2C8").A(0.72f), 0.18f, 9460);
+                    }
+                    else if (e.Hero == HeroId.XieBao)
+                        fx.Glint(hand, 0.72f, Pal.Hex("6CF476"), 0.12f, 9460);
+                    else
+                        fx.Glint(hand, 0.52f, Color.white.A(0.72f), 0.10f, 9460);
                     break;
                 case ShotKind.Bomb:
                 case ShotKind.Fireball:
-                    fx.Flash(hand, rar >= 4 ? 0.95f : 0.55f, (d.Tint != null ? tint : Fire).A(rar >= 4 ? 0.65f : 0.45f), 0.14f);
+                    fx.Flash(hand, d.Rarity >= 4 ? 0.95f : d.Rarity == 3 ? 0.72f : 0.50f, (d.Tint != null ? tint : Fire).A(0.52f), 0.13f);
+                    if (d.Rarity >= 3)
+                        fx.Smoke(hand, 1, d.Rarity >= 4 ? 0.48f : 0.36f, SmokeCol.A(0.45f), 0.38f, 0.08f, 0.22f, 9455);
+                    if (d.Rarity >= 4)
+                    {
+                        fx.GroundWave(sp + new Vector2(0, -0.3f), 0.92f, Pal.Hex("FF7824").A(0.75f), 0.28f, 159, 0.4f);
+                        fx.SparkStreaks(hand, 4, 0.26f, 4.4f, Pal.Hex("FFD468"), 0.20f, 9462, 4f, dir, 45f);
+                    }
                     break;
                 case ShotKind.Lightning:
-                    fx.Flash(sp + new Vector2(0, 0.65f), 1.35f, Pal.Hex("FFE678").A(0.62f), 0.22f);
-                    fx.Burst(Art.Sparkle, sp + new Vector2(0, 0.78f), 1.25f, 0.28f, 9450, Pal.Hex("6CF0FF"), 90f, 0.3f, true);
-                    fx.Ring(sp + new Vector2(0, 0.72f), 0.85f, Pal.Hex("FFD84A"), 0.25f, 9456);
+                    fx.Flash(sp + new Vector2(0, 0.6f), 1.15f, Pal.Hex("8EB8FF").A(0.58f), 0.22f);
+                    fx.Burst(Art.Sparkle, sp + new Vector2(0, 0.75f), 1.18f, 0.28f, 9450, Pal.Hex("FFE694"), 90f, 0.3f, true);
                     break;
                 case ShotKind.Stone:
-                    if (!d.Physical || e.Hero == HeroId.ZhangQing)
-                        fx.Burst(Art.Sparkle, hand, rar >= 3 ? 0.72f : 0.52f, 0.16f, 9450, tint, 60f, 0.3f, true);
+                    if (e.Hero == HeroId.ZhangQing)
+                        fx.Glint(hand, 0.88f, Pal.Hex("9CF4FF"), 0.13f, 9460);
+                    else if (!d.Physical)
+                        fx.Burst(Art.Sparkle, hand, 0.55f, 0.14f, 9450, tint, 60f, 0.3f, true);
                     break;
                 case ShotKind.Spear:
                 case ShotKind.Punch:
                 case ShotKind.Slam:
-                    if (e.Hero == HeroId.LinChong)
+                    fx.Dust(sp + new Vector2(0, -0.32f), d.Rarity >= 4 ? 0.88f : 0.65f, DustCol.A(0.38f), 0.32f, 158);
+                    fx.Glint(hand + new Vector2(0, 0.1f), d.Rarity >= 4 ? 1.38f : d.Rarity == 3 ? 1.05f : 0.82f,
+                        d.Tint != null ? Color.Lerp(tint, Color.white, 0.45f) : Pal.Hex("E8FCFF"), 0.16f, 9460);
+                    if (d.Rarity >= 4)
                     {
-                        fx.Flash(hand, 1.15f, Pal.Hex("6CF2FF").A(0.65f), 0.18f, 9460);
-                        fx.Smoke(hand + dir * 0.25f, 2, 0.52f, Pal.Hex("DFFAFF").A(0.55f), 0.34f, 0.12f, 0.2f, 9458);
-                    }
-                    else
-                    {
-                        fx.Dust(sp + new Vector2(0, -0.32f), rar >= 4 ? 0.92f : 0.65f, DustCol.A(0.38f), 0.3f, 158);
-                        if (rar <= 2) fx.Glint(hand + new Vector2(0, 0.1f), 0.78f, Pal.Hex("E8FCFF"), 0.14f, 9460);
+                        fx.GroundWave(sp + new Vector2(0, -0.3f), 0.96f, tint.A(0.78f), 0.30f, 159, 0.40f);
+                        fx.SparkStreaks(hand, 4, 0.26f, 4.6f, Color.Lerp(tint, Color.white, 0.35f), 0.18f, 9461, 3f, dir, 40f);
                     }
                     break;
                 case ShotKind.Wind:
-                    if (!d.Physical) fx.Flash(sp + new Vector2(0, 0.6f), rar >= 4 ? 1.15f : 0.82f, tint.A(0.5f), 0.2f);
+                case ShotKind.Lasso:
+                    if (d.Rarity >= 3 || !d.Physical)
+                        fx.Flash(sp + new Vector2(0, 0.55f), d.Rarity >= 4 ? 1.05f : 0.78f, (d.Tint != null ? tint : Pal.Hex("8FF0D0")).A(0.48f), 0.20f);
                     break;
                 case ShotKind.Beam:
-                    fx.Flash(hand, 0.95f, tint.A(0.62f), 0.22f);
+                    fx.Flash(hand, 0.95f, tint.A(0.58f), 0.22f);
+                    fx.Ring(hand, 0.46f, tint.A(0.75f), 0.22f, 9460);
                     break;
             }
             if (d.Kind == Sim.Role.Mage || d.Chan > 0)
             {
-                var c = d.Tint != null ? tint : d.Shot == ShotKind.Lightning ? Pal.Hex("FFE252") : Pal.Hex("74DCFF");
-                float hold = d.Chan > 0 ? d.Chan + 0.3f : 0.9f;
-                float runeSz = rar >= 4 ? 2.32f : rar == 3 ? 1.92f : 1.52f;
-                fx.Rune(sp + new Vector2(0, -0.3f), runeSz, c.A(0.88f), hold, 75f, 158, 0.42f);
-                if (rar >= 4)
-                    fx.Rune(sp + new Vector2(0, -0.3f), Art.Img("fx_sigil"), runeSz * 0.72f, Pal.Gold.A(0.85f), hold, -95f, 159, 0.42f, true);
-                fx.LightPool(sp + new Vector2(0, -0.3f), runeSz * 1.12f, c.A(0.55f), hold, 159);
-                fx.GroundWave(sp + new Vector2(0, -0.3f), runeSz * 0.68f, c, 0.5f, 159, 0.4f);
-                fx.Flash(sp + new Vector2(0, 0.75f), rar >= 4 ? 1.35f : 0.95f, c.A(0.5f), 0.28f);
-                fx.Sparks(Art.Img("fx_star"), sp + new Vector2(0, 0.6f), rar >= 4 ? 6 : rar == 3 ? 4 : 2, 0.16f, 1.4f, c, 0.5f, 9460, -1.5f, true);
+                var c = d.Tint != null ? tint : d.Shot == ShotKind.Lightning ? Pal.Hex("8FD4FF") : Pal.Hex("B8A0FF");
+                float hold = d.Chan > 0 ? d.Chan + 0.3f : 0.95f;
+                if (d.Rarity >= 4)
+                {
+                    // 传说级法师（孙电工 / 樊瑞）：双层反向旋转天罡星阵 + 升腾星芒
+                    fx.Rune(sp + new Vector2(0, -0.3f), Art.Img("fx_sigil"), 2.22f, Pal.Hex("FFD86B").A(0.88f), hold, -65f, 157, 0.42f, true);
+                    fx.Rune(sp + new Vector2(0, -0.3f), 1.82f, c.A(0.90f), hold, 85f, 158, 0.42f);
+                    fx.Motes(sp + new Vector2(0, -0.25f), 6, 0.68f, c, 0.75f);
+                }
+                else
+                {
+                    fx.Rune(sp + new Vector2(0, -0.3f), d.Rarity == 3 ? 1.88f : 1.52f, c.A(0.82f), hold, 70f, 158, 0.42f);
+                }
+                fx.LightPool(sp + new Vector2(0, -0.3f), d.Rarity >= 4 ? 2.45f : 1.95f, c.A(0.55f), hold, 159);
+                if (d.Rarity >= 3) fx.GroundWave(sp + new Vector2(0, -0.3f), d.Rarity >= 4 ? 1.45f : 1.18f, c, 0.48f, 159, 0.4f);
+                fx.Flash(sp + new Vector2(0, 0.75f), d.Rarity >= 4 ? 1.15f : 0.88f, c.A(0.5f), 0.26f);
             }
+        }
+
+        /// <summary>v1.2.0 Sprint B2：4★ 满星觉醒 0.25s 史诗定格变身演出（统一走 Update 单一真源 _awakenSlowT，零协程抢写 timeScale）。</summary>
+        void TriggerStar4AwakenShow(HeroId h, Vector2 pos)
+        {
+            var fx = WorldFx.I;
+            fx.Flash(pos + new Vector2(0, 0.4f), 4.2f, Pal.Gold.A(0.75f), 0.36f);
+            fx.Ring(pos + new Vector2(0, 0.45f), 4.6f, Pal.Hex("FFE678").A(0.92f), 0.48f, 9200);
+            fx.Sparks(Art.Img("fx_star"), pos + new Vector2(0, 0.4f), 18, 0.36f, 4.4f, Pal.Hex("FFF098"), 0.65f, 9210, 2.2f, true);
+            Hud?.ShowCutIn(h, Defs.Star4Title(h), "★ 满星觉醒变身", true);
+            if (!Application.isBatchMode) _awakenSlowT = 0.25f;
         }
 
         static string StarText(int star) => star >= 4 ? "满星!" : new string('★', star);
@@ -807,10 +914,10 @@ namespace Liangshan
             {
                 case ShotKind.Qi:
                 {
-                    // 近战乡亲「刀气」切中敌人：干脆寒铁切线与流派色火星，不与村长专属巨浪冲击混用
+                    // 近战乡亲「刀气」切中敌人：干脆的寒铁弧光切线与流派色火星（使用 ArcSlash 零缺图），不与主公大招专属绯红弯月混用
                     var qc = Pal.Hex(Defs.Hero(e.Hero).Tint ?? "9ED8FF");
                     var qb = p + new Vector2(0, 0.44f);
-                    fx.Burst(Art.Img("fx_slash_arc"), qb, 0.92f, 0.14f, 9514, Color.Lerp(qc, Color.white, 0.55f), Random.Range(-22f, 22f), 0.3f, true);
+                    fx.ArcSlash(qb, 0.72f, 0.22f, Random.Range(-55f, -25f), 175f, qc, Color.Lerp(qc, Color.white, 0.65f), 0.16f, 9514, 0.75f);
                     fx.SparkStreaks(qb, 4, 0.26f, 3.8f, Color.Lerp(qc, Color.white, 0.45f), 0.18f, 9515, 3.5f, Vector2.up, 55f);
                     Jolt(p, 0.45f, 0.42f, Vector2.up);
                     if (_hitSfxGap <= 0) { Sfx.Play(Snd.Dao, 0.24f, 1.18f); _hitSfxGap = 0.05f; }
@@ -818,15 +925,16 @@ namespace Liangshan
                 }
                 case ShotKind.Slash:
                 {
-                    // 村长「全村集合」巨浪冲击切过外星敌群：横向白炽十字闪 + 绯红破甲弯月斩痕 + 受击染红顿帧击退
+                    // 主公扩音声波切过外星军：根据武器幻化展示青锋/玄冰/赤焰/紫电元素闪光
                     var body = p + new Vector2(0, 0.48f);
                     var fly = body - Layout.LordOrigin.ToV();
                     fly = fly.sqrMagnitude < 1e-4f ? Vector2.up : fly.normalized;
+                    Color skinTint = e.Value == 1 ? Pal.Hex("6AD4FF") : e.Value == 2 ? Pal.Hex("FF6B3A") : e.Value == 3 ? Pal.Hex("C682FF") : WorldFx.QiIce;
                     fx.CrimsonCrescent(body, fly, e.Crit);
                     fx.SlashHitFlare(body, e.Crit);
-                    fx.Ring(body, e.Crit ? 0.85f : 0.66f, WorldFx.QiIce.A(0.86f), 0.24f, 9622);
-                    fx.Flash(body, e.Crit ? 1.75f : 1.30f, WorldFx.QiCyan.A(0.58f), 0.18f, 9620);
-                    fx.SparkStreaks(body + fly * 0.18f, e.Crit ? 9 : 6, 0.44f, 5.6f, WorldFx.QiIce, 0.26f, 9628, 3f, fly, 46f);
+                    fx.Ring(body, e.Crit ? 0.85f : 0.66f, skinTint.A(0.88f), 0.24f, 9622);
+                    fx.Flash(body, e.Crit ? 1.75f : 1.30f, skinTint.A(0.58f), 0.18f, 9620);
+                    fx.SparkStreaks(body + fly * 0.18f, e.Crit ? 9 : 6, 0.44f, 5.6f, skinTint, 0.26f, 9628, 3f, fly, 46f);
                     bool jolted = false;
                     if (e.EnemyId > 0)
                     {
@@ -844,134 +952,83 @@ namespace Liangshan
                 }
                 case ShotKind.Arrow:
                 {
+                    // 强化箭矢物理破甲打击感与穿透光束（仅作用于受击目标自身，绝不按范围把旁边无关小怪震红！）
                     var hp = p + new Vector2(0, 0.42f);
                     var rawDir = p - e.From.ToV();
                     var flyDir = rawDir.sqrMagnitude > 0.001f ? rawDir.normalized : Vector2.up;
                     float deg = Mathf.Atan2(flyDir.y, flyDir.x) * Mathf.Rad2Deg;
+                    var ad = Defs.Hero(e.Hero);
+                    var tint = Pal.Hex(ad.Tint ?? "5CEEFF");
+                    var tintHi = Color.Lerp(tint, Color.white, 0.55f);
+                    if (ad.Rarity >= 4 && e.Value <= 1)
+                    {
+                        // 传说弓弩穿甲劲射：锐利金芒破甲星闪 + 顺着箭向窄角迸射的穿甲金羽（不用近战挥刀弧光！）
+                        fx.Glint(hp, e.Crit ? 1.45f : 1.15f, Pal.Hex("FFF2B8"), 0.16f, 9561);
+                        fx.Ring(hp, e.Crit ? 0.58f : 0.46f, Pal.Hex("FFD448").A(0.82f), 0.18f, 9558);
+                        fx.SparkStreaks(hp + flyDir * 0.14f, e.Crit ? 5 : 3, 0.26f, 4.8f, Pal.Hex("FFE488"), 0.18f, 9559, 3f, flyDir, 24f);
+                    }
+                    else if (ad.Rarity == 3 && e.Value <= 1)
+                        fx.Flash(hp, e.Crit ? 0.95f : 0.72f, tint.A(0.38f), 0.12f, 9530);
 
-                    if (e.Hero == HeroId.XieZhen)
-                    {
-                        // 二狗子（稀有 R2 · 弹弓钢珠）：清脆钢珠跳弹火星，绝不出现插地箭矢！
-                        fx.Glint(hp, e.Crit ? 1.05f : 0.78f, Pal.Hex("E8F8FF"), 0.13f, 9537);
-                        fx.Ring(hp, e.Crit ? 0.62f : 0.44f, Pal.Hex("9ED8FF"), 0.16f, 9532);
-                        fx.SparkStreaks(hp, e.Crit ? 5 : 3, 0.26f, 4.4f, Pal.Hex("D8F2FF"), 0.18f, 9536, 6f, -flyDir, 65f);
-                        if (e.Value == 0)
-                            fx.Shards(Art.Img("wp_pellet"), hp, 1, 0.24f, 4.2f, Color.white, 0.28f, 9540, -flyDir + new Vector2(Random.Range(-0.4f, 0.4f), 0.35f), 45f, 12f);
-                        HitSfx(e, 0.05f);
-                        break;
-                    }
-                    if (e.Hero == HeroId.XieBao)
-                    {
-                        // 王大壮（稀有 R2 · 魔鬼辣叉）：红油辣雾飞溅 + 不锈钢辣叉斜插，绝不插木箭！
-                        Color chili = Pal.Hex("FF4222");
-                        fx.CutLine(hp, deg, e.Crit ? 1.35f : 1.05f, chili, 0.16f, 0.07f, 9535);
-                        fx.SparkStreaks(hp + flyDir * 0.14f, e.Crit ? 6 : 4, 0.30f, 4.4f, Pal.Hex("FF7A38"), 0.22f, 9536, 6f, flyDir, 50f);
-                        fx.Smoke(hp, 1, 0.48f, chili.A(0.45f), 0.42f, 0.08f, 0.28f, 9525);
-                        if (e.Value < 0)
-                            fx.Streak(e.From.ToV() + new Vector2(0, 0.42f) + flyDir * 0.5f, hp + flyDir * 0.3f, chili.A(0.68f), 0.13f, 0.15f, 9528);
-                        else if (e.Value == 0 && Random.value < 0.5f)
-                            fx.Linger(Art.Img("wp_fork"), p + new Vector2(Random.Range(-0.1f, 0.1f), -0.04f), 0.72f, 1.15f, flyDir.x < 0f, flyDir.x < 0f ? -18f : 18f, true);
-                        HitSfx(e, 0.05f);
-                        break;
-                    }
-                    if (e.Hero == HeroId.YanQing)
-                    {
-                        // 小燕子（传说 R4 · 三联电磁钉枪 / 超距狙击）：金青双色电磁破甲十字星芒 + 跃动电弧！
-                        bool bigSnipe = e.Value == 0 && e.Crit;
-                        Color railGold = Pal.Hex("FFD84A");
-                        Color railCyan = Pal.Hex("5CF4FF");
-                        fx.CutLine(hp, deg, e.Crit ? 1.95f : 1.48f, railGold, 0.20f, e.Crit ? 0.11f : 0.085f, 9538);
-                        fx.CutLine(hp, deg + 90f, e.Crit ? 1.25f : 0.88f, railCyan, 0.16f, 0.07f, 9537);
-                        fx.Ring(hp, e.Crit ? 1.15f : 0.82f, railCyan, 0.22f, 9534);
-                        fx.Glint(hp, e.Crit ? 1.75f : 1.32f, Pal.Hex("FFF6C8"), 0.18f, 9542);
-                        fx.SparkStreaks(hp + flyDir * 0.16f, e.Crit ? 8 : 5, 0.38f, 5.8f, railGold, 0.24f, 9539, 4f, flyDir, 45f);
-                        if (bigSnipe || Random.value < 0.45f)
-                            fx.Arc(hp + Random.insideUnitCircle * 0.38f, hp - Random.insideUnitCircle * 0.38f, railCyan, 0.09f, 0.16f, 9541);
-                        if (e.Value < 0)
-                            fx.Streak(e.From.ToV() + new Vector2(0, 0.42f) + flyDir * 0.6f, hp + flyDir * 0.4f, railGold.A(0.85f), 0.18f, 0.18f, 9530);
-                        HitSfx(e, 0.05f);
-                        break;
-                    }
-
-                    // 华木匠（史诗 R3 · 高压气动射钉枪）：紫青超音速破甲气环 + 钨钢射钉贯入水泥碎裂残留！
-                    Color nailPurple = Pal.Hex("C278FF");
-                    Color nailCyan = Pal.Hex("68EEFF");
                     if (e.Value > 0)
                     {
-                        fx.CutLine(hp, deg, e.Crit ? 1.68f : 1.34f, nailPurple, 0.18f, 0.088f, 9535);
-                        fx.Ring(hp, e.Crit ? 0.96f : 0.76f, nailCyan, 0.22f, 9532);
-                        fx.Glint(hp, e.Crit ? 1.35f : 1.05f, Pal.Hex("F2E4FF"), 0.15f, 9537);
-                        fx.SparkStreaks(hp + flyDir * 0.18f, e.Crit ? 6 : 4, 0.34f, 5f, nailCyan, 0.22f, 9536, 4f, flyDir, 35f);
-                    }
-                    else
-                    {
-                        if (e.Value < 0)
+                        // 穿透箭飞行途中擦过路径上的每一名外星军（第 1..k 个）：当场爆开锐利冰青破空贯通气环、切线、星芒与顺向火花，并把该敌往箭向震退一下！
+                        bool isFirst = e.Value == 1;
+                        Color cutCol = e.Crit && isFirst ? Pal.Hex("FFE27A") : tint;
+                        fx.CutLine(hp, deg, e.Crit ? 1.25f : 1.02f, cutCol, 0.16f, 0.070f, 9535);
+                        fx.Ring(hp, e.Crit ? 0.68f : 0.52f, tintHi, 0.20f, 9532);
+                        fx.Glint(hp, e.Crit ? 1.08f : 0.85f, Pal.Hex("D8FCFF"), 0.14f, 9537);
+                        fx.SparkStreaks(hp + flyDir * 0.16f, e.Crit ? 5 : 3, 0.28f, 4.6f, tintHi, 0.20f, 9536, 4f, flyDir, 30f);
+                        if (e.EnemyId > 0)
                         {
-                            var startP = e.From.ToV() + new Vector2(0, 0.42f) + flyDir * 0.6f;
-                            fx.Streak(startP, hp + flyDir * 0.35f, nailPurple.A(0.82f), e.Crit ? 0.20f : 0.15f, 0.17f, 9528);
+                            foreach (var kv in _enemies)
+                                if (kv.Key.Id == e.EnemyId && !kv.Key.Dead) { kv.Value.Jolt(flyDir, e.Crit ? 0.72f : 0.50f); break; }
                         }
-                        Color impCol = e.Crit ? Pal.Hex("FFE27A") : nailPurple;
-                        fx.CutLine(hp, deg, e.Crit ? 1.60f : 1.24f, impCol, 0.17f, e.Crit ? 0.095f : 0.072f, 9535);
-                        fx.Ring(hp, e.Crit ? 0.88f : 0.68f, nailCyan, 0.20f, 9533);
-                        fx.Glint(hp, e.Crit ? 1.45f : 1.12f, e.Crit ? Pal.Hex("FFF0B0") : Pal.Hex("F2E6FF"), 0.16f, 9537);
-                        fx.SparkStreaks(hp + flyDir * 0.15f, e.Crit ? 6 : 4, 0.34f, 5.0f, Pal.Hex("FFE8FF"), 0.22f, 9536, 6f, flyDir, 45f);
-                        if (e.Crit) fx.Shards(Art.Img("fx_shard_steel"), hp, 4, 0.48f, 3.6f, Pal.Hex("E8D8FF"), 0.36f, 9538, flyDir, 50f, 8f);
+                    }
+                    else if (e.EnemyId >= 0)
+                    {
+                        // 非穿透箭命中真实外星军：顺着箭势在目标胸口爆出紧凑穿甲铁花与插地残箭（穿透箭已在擦过每个敌人时实时爆过火花，飞抵无人空地终点绝不再凭空炸火花！）
+                        Color impCol = e.Crit ? Pal.Hex("FFE27A") : tintHi;
+                        fx.CutLine(hp, deg, e.Crit ? 1.25f : 1.00f, impCol, 0.15f, e.Crit ? 0.080f : 0.058f, 9535);
+                        fx.Glint(hp, e.Crit ? 1.15f : 0.88f, e.Crit ? Pal.Hex("FFF0B0") : Color.white, 0.14f, 9537);
+                        fx.SparkStreaks(hp + flyDir * 0.14f, e.Crit ? 5 : 3, 0.26f, 4.4f, Pal.Hex("FFF2C8"), 0.20f, 9536, 6f, flyDir, 38f);
+                        if (e.Crit) fx.Shards(Art.Img("fx_shard_steel"), hp, 3, 0.38f, 3.2f, Pal.Hex("FFE7A0"), 0.32f, 9538, flyDir, 42f, 8f);
                         if (e.Value == 0 && Random.value < 0.55f)
-                            fx.Linger(Art.Img("wp_nail_stuck"), p + new Vector2(Random.Range(-0.10f, 0.10f), -0.04f), 0.62f, 1.3f, flyDir.x < 0f);
+                        {
+                            var lp = p + new Vector2(Random.Range(-0.12f, 0.12f), -0.05f);
+                            if (ad.Proj != null && ad.Proj.StartsWith("wp_"))
+                                fx.Linger(Art.Img(ad.Proj), lp, 0.62f * ad.ProjSize, 1.35f, false, flyDir.x < 0f ? 28f : -28f, true);
+                            else
+                                fx.Linger(Art.Img("fx_arrow_stuck"), lp, 0.78f, 1.35f, flyDir.x < 0f);
+                        }
                     }
                     HitSfx(e, 0.05f);
                     break;
                 }
                 case ShotKind.Beam:
                 {
-                    bool water = e.Hero == HeroId.ShanTinggui;
-                    var c = Pal.Hex(Defs.Hero(e.Hero).Tint ?? (water ? "6FC8FF" : "FF8A2A"));
-                    fx.Burst(Art.Sparkle, p + new Vector2(Random.Range(-0.12f, 0.12f), 0.4f), e.Crit ? 1.05f : 0.70f, 0.17f, 9500, c, 60f, 0.3f, true);
-                    if (water)
-                    {
-                        // 单消防（史诗 R3 · 高压水柱）：湍急水花飞溅环 + 水珠崩散！
-                        if (Random.value < 0.65f) fx.Ring(p + new Vector2(0, 0.32f), e.Crit ? 0.92f : 0.65f, Pal.Hex("A8E8FF"), 0.22f, 9518);
-                        if (Random.value < 0.55f) fx.Shards(Art.Img("fx_shard_ice"), p + new Vector2(0, 0.38f), 2, 0.34f, 3.5f, Pal.Hex("DFF8FF"), 0.28f, 9520, Away(p), 75f, 8f);
-                    }
-                    else
-                    {
-                        // 乔老板（史诗 R3 · 炙烤火舌）：猛火喷枪烈焰翻卷 + 火星四溅！
-                        if (Random.value < 0.6f) fx.Smoke(p + new Vector2(0, 0.38f), 1, 0.52f, Pal.Hex("FF6A1A").A(0.48f), 0.34f, 0.10f, 0.32f, 9516);
-                        if (Random.value < 0.6f) fx.SparkStreaks(p + new Vector2(0, 0.35f), 4, 0.32f, 4.4f, Pal.Hex("FFE07A"), 0.24f, 9520, 6f);
-                    }
-                    if (e.Crit) fx.Glint(p + new Vector2(0, 0.4f), 1.28f, Color.Lerp(c, Color.white, 0.6f), 0.15f, 9521);
+                    var c = Pal.Hex(Defs.Hero(e.Hero).Tint ?? "FF8A2A");
+                    fx.Burst(Art.Sparkle, p + new Vector2(Random.Range(-0.12f, 0.12f), 0.4f), e.Crit ? 0.95f : 0.62f, 0.16f, 9500, c, 60f, 0.3f, true);
+                    if (Random.value < 0.5f) fx.SparkStreaks(p + new Vector2(0, 0.35f), 3, 0.3f, 4f, Color.Lerp(c, Color.white, 0.4f), 0.24f, 9520, 6f);
+                    if (e.Crit) fx.Glint(p + new Vector2(0, 0.4f), 1.2f, Color.Lerp(c, Color.white, 0.6f), 0.15f, 9521);
                     Jolt(p, 0.32f, e.Crit ? 0.50f : 0.28f, Away(p));
                     HitSfx(e, 0.18f);
                     break;
                 }
                 case ShotKind.Bomb:
                 {
-                    if (e.Hero == HeroId.KongLiang)
-                    {
-                        // 陈喜子（稀有 R2 · 大二踢脚）：清脆响亮的喜庆红纸屑飞溅 + 硝烟小爆！
-                        Explosion(p, e.Radius, 0.80f);
-                        fx.Shards(Art.Img("fx_shard_steel"), p + new Vector2(0, 0.32f), e.Crit ? 9 : 6, 0.36f, 4.2f, Pal.Hex("FF2B22"), 0.48f, 9535, Vector2.up, 140f, 7f);
-                        Jolt(p, e.Radius, 0.95f);
-                        fx.Shake(0.04f, 0.09f);
-                    }
-                    else if (e.Hero == HeroId.WeiDingguo)
-                    {
-                        // 魏油匠（史诗 R3 · 滚烫油罐）：滚沸红油泼洒铺地，留下持续燃烧的 FxUber 动态翻腾火海！
-                        Explosion(p, e.Radius, 1.04f, 3);
+                    var bd = Defs.Hero(e.Hero);
+                    Explosion(p, e.Radius, 1f, bd.Rarity);
+                    if (e.Hero == HeroId.WeiDingguo)
                         fx.FirePool(p, e.Radius * 0.95f, Pal.Hex("FF5A1E"), Pal.Hex("FFE27A"), 2.1f);
-                        Jolt(p, e.Radius, 1.25f);
-                        fx.Shake(0.07f, 0.12f);
-                    }
-                    else
+                    else if (e.Hero == HeroId.LingZhen)
                     {
-                        // 凌焊神（史诗 R3 · 煤气罐迫击炮）：16帧体积火云爆炸 + 钢罐破片横飞！
-                        Explosion(p, e.Radius, 1.18f, 3);
                         fx.GroundWave(p, e.Radius * 1.15f, Pal.Hex("FFD080").A(0.8f), 0.38f);
-                        fx.Shards(Art.Img("fx_shard_steel"), p + new Vector2(0, 0.38f), e.Crit ? 8 : 5, 0.48f, 5.0f, Pal.Hex("98B8DC"), 0.44f, 9536, Vector2.up, 150f, 9f);
-                        Jolt(p, e.Radius, 1.35f);
-                        fx.Shake(0.08f, 0.15f);
+                        fx.Debris(p, e.Crit ? 6 : 4, 0.22f, 2.6f);
                     }
-                    HeroSfx.Hit(Defs.Hero(e.Hero), false);
+                    Jolt(p, e.Radius, bd.Rarity >= 3 ? 1.4f : 1.2f);
+                    fx.Shake(bd.Rarity >= 3 ? 0.09f : 0.06f, 0.12f);
+                    HitSfx(e, 0.06f);
                     break;
                 }
                 case ShotKind.MiniBomb:
@@ -984,27 +1041,30 @@ namespace Liangshan
                     float cond = B.Stat(e.Hero, Eff.Conduct);
                     bool isThunderPool = e.Value >= 100f;
                     bool isChainHop = e.Value >= 0.5f;
-                    var arcCol = cond >= 1.8f ? Pal.Hex("B86EFF") : cond >= 0.8f ? Pal.Hex("48F0FF") : Pal.Hex("FFD84A");
+                    var arcCol = cond >= 1.8f ? Pal.Hex("B86EFF") : cond >= 0.8f ? Pal.Hex("48F0FF") : Pal.Hex("9AD4FF");
                     if (!isChainHop)
                     {
+                        // 首目标落雷：天降粗壮雷柱 + 脚底雷环
                         fx.Strike(p, e.Crit ? 2.15f : 1.55f, e.Crit ? 9650 : 9600, Defs.Hero(e.Hero).Rarity >= 4 || cond >= 0.8f);
                         if (Defs.Hero(e.Hero).Rarity >= 4 || cond >= 0.8f)
                             fx.Rune(p, e.Crit ? 2.0f : 1.5f, arcCol.A(0.82f), 0.48f, 120f, 97);
                     }
                     else
                     {
+                        // 连锁弹跳点：利落爆闪雷球与电弧碎芒，不重复砸天雷柱以免遮挡横跳电弧！
                         fx.Burst(Art.Img("fx_hit"), p + new Vector2(0, 0.38f), cond >= 1.8f ? 1.15f : 0.85f, 0.16f, 9608, arcCol, 90f, 0.35f, true);
                         fx.GroundWave(p, cond >= 1.8f ? 0.95f : 0.65f, arcCol.A(0.75f), 0.28f);
                     }
                     if (isThunderPool)
                     {
+                        // 「紫电雷池」终跳觉醒演出：紫金双层雷池阵印轰然铺开 + 高压电网爆散
                         fx.Rune(p, Art.Img("fx_aoyi_seal"), 2.45f, Pal.Hex("C474FF").A(0.92f), 0.95f, -110f, 98, 0.48f, true);
                         fx.GroundWave(p, 1.45f, Pal.Hex("FFE47A").A(0.88f), 0.44f);
                         fx.LightPool(p, 2.8f, Pal.Hex("A854FF").A(0.72f), 0.65f);
                         fx.SparkStreaks(p + new Vector2(0, 0.32f), 10, 0.52f, 6.4f, Pal.Hex("FFE888"), 0.28f, 9615, 4f);
                     }
-                    fx.Glint(p + new Vector2(0, 0.35f), e.Crit ? 1.45f : 1.05f, cond >= 1.8f ? Pal.Hex("FFE89A") : Pal.Hex("FFF4B8"), 0.15f, 9612);
-                    fx.SparkStreaks(p + new Vector2(0, 0.28f), e.Crit ? 7 : 4, 0.36f, 5.2f, Color.Lerp(arcCol, Color.white, 0.35f), 0.20f, 9610, 5f);
+                    fx.Glint(p + new Vector2(0, 0.35f), e.Crit ? 1.45f : 1.05f, cond >= 1.8f ? Pal.Hex("FFE89A") : Pal.Hex("E4F4FF"), 0.15f, 9612);
+                    fx.SparkStreaks(p + new Vector2(0, 0.25f), e.Crit ? 7 : 4, 0.36f, 5.2f, Color.Lerp(arcCol, Color.white, 0.35f), 0.20f, 9610, 5f);
                     if (B.SlowOf(e.Hero) > 0)
                     {
                         fx.Rise(Art.Img("fx_icecrystal"), p + new Vector2(Random.Range(-0.1f, 0.1f), -0.15f), e.Crit ? 1.6f : 1.0f, 0.8f, Color.white, WorldFx.Order(p.y - 0.2f), true, 0.45f);
@@ -1018,58 +1078,54 @@ namespace Liangshan
                 }
                 case ShotKind.Punch when Defs.Hero(e.Hero).Proj != null:
                 {
+                    // 物理兵刃命中：干脆利落的一道寒铁切线 + 零星钢屑火点 + 扎实受击顿帧击退，不堆光雾。
                     var hp = p + new Vector2(0, 0.45f);
                     string pj = Defs.Hero(e.Hero).Proj;
                     bool axe = pj == "wp_axe";
                     bool fist = pj == "wp_ironfist";
                     if (fist)
                     {
-                        // 武教练（史诗 R3 · 重炮铁拳）：金紫双层音爆拳环 + 地面龟裂震波！
-                        fx.Ring(hp, e.Radius * (e.Crit ? 1.45f : 1.15f), Pal.Hex("FFC242"), 0.24f, 9545);
-                        fx.Ring(hp, e.Radius * 0.82f, Pal.Hex("C278FF"), 0.20f, 9546);
-                        fx.Glint(hp, e.Crit ? 1.65f : 1.22f, Pal.Hex("FFF2C2"), 0.16f, 9548);
-                        fx.SparkStreaks(hp, e.Crit ? 8 : 5, 0.38f, 5.6f, Pal.Hex("FFD264"), 0.22f, 9547, 6f, Away(p), 75f);
-                        fx.Dust(p, e.Radius * 1.55f, DustCol.A(0.52f), 0.42f);
+                        fx.Dust(p, e.Radius * 1.45f, DustCol.A(0.48f), 0.42f);
                         if (e.Crit) fx.Debris(p, 3, 0.2f, 2.1f);
                         Jolt(p, e.Radius * 0.8f, e.Crit ? 1.8f : 1.35f, Away(p));
-                        fx.Shake(e.Crit ? 0.07f : 0.04f, 0.1f);
-                        HeroSfx.Hit(Defs.Hero(e.Hero), false);
+                        fx.Shake(e.Crit ? 0.07f : 0.03f, 0.1f);
+                        HitSfx(e, 0.06f);
                         break;
                     }
+                    // 飞斧/飞刀命中：紧贴兵刃比例的利落弧形刀光（FxUber 刷光+噪波碎散）+ 白钢斩口 + 钢屑火星，绝不夸张喧宾夺主。
                     float tilt = Random.Range(-36f, 36f);
-                    float big = e.Crit ? 1.25f : 1f;
+                    float big = e.Crit ? 1.15f : 1f;
                     var up = Away(p).normalized;
+                    var steel = Pal.Hex("EAF6FF");
+                    var ember = Pal.Hex("FFD27A");
                     float sweepDir = Random.value < 0.5f ? 1f : -1f;
-                    fx.ArcSlash(hp + new Vector2(0f, -0.05f), (axe ? 0.80f : 0.72f) * big, (axe ? 0.28f : 0.24f) * big,
-                        90f - sweepDir * 85f + tilt * 0.35f, sweepDir * 175f,
-                        e.Crit ? Pal.Hex("FFA834") : (axe ? Pal.Hex("FF7820") : Pal.Hex("52E2FF")),
-                        e.Crit ? Pal.Hex("FFFCE4") : Color.white, 0.28f, 9559, 0.76f);
+                    Color slashOuter = e.Crit ? Pal.Hex("FFA834") : (axe ? Pal.Hex("38CCFF") : Pal.Hex("52E2FF"));
+                    Color slashCore = e.Crit ? Pal.Hex("FFFCE4") : Color.white;
+                    fx.ArcSlash(hp + new Vector2(0f, -0.05f), (axe ? 0.78f : 0.72f) * big, (axe ? 0.28f : 0.24f) * big,
+                        90f - sweepDir * 85f + tilt * 0.35f, sweepDir * 175f, slashOuter, slashCore, 0.30f, 9559, 0.76f);
+                    if (e.Crit)
+                        fx.ArcSlash(hp + new Vector2(0f, -0.03f), 0.62f * big, 0.21f * big,
+                            90f + sweepDir * 78f, -sweepDir * 155f, Pal.Hex("FF6422"), Pal.Hex("FFF4B8"), 0.26f, 9558, 0.74f);
+                    fx.Burst(Art.Img("fx_wind_shell"), hp, (axe ? 1.05f : 0.98f) * big, 0.20f, 9518, Color.white.A(0.55f), 0, 0.8f);
+                    fx.CutLine(hp, tilt, (axe ? 1.08f : 1.15f) * big, steel, 0.22f, e.Crit ? 0.085f : 0.068f, 9557);
+                    fx.Flash(hp, 0.72f * big, Pal.Hex("FFF4D8").A(0.32f), 0.10f, 9554);
+                    fx.Glint(hp, 0.98f * big, Color.white, 0.16f, 9560);
+                    fx.Shards(Art.Img("fx_shard_steel"), hp, e.Crit ? 6 : 4, 0.45f * big, 3.8f * big, Pal.Hex("F2F6FA"), 0.38f, 9550, up, 70f, 10f);
+                    fx.SparkStreaks(hp, e.Crit ? 7 : 5, 0.36f, 5.4f, ember, 0.24f, 9548, 9f, up, 80f);
+                    fx.SparkStreaks(hp, e.Crit ? 3 : 2, 0.45f, 6.5f, Color.white, 0.16f, 9549, 4f, up, 30f);
+                    if (axe || e.Crit)
+                    {
+                        fx.Decal(Art.Img("fx_crack"), p, e.Crit ? 1.15f : 0.82f, new Color(0.12f, 0.09f, 0.07f, 0.5f), 1.1f, 0.5f, 91);
+                        fx.Decal(Art.Img("fx_scorch"), p, e.Crit ? 1.2f : 0.9f, Pal.Hex("1A3A5A").A(0.35f), 1.3f, 0.5f, 92);
+                        fx.Dust(p, 1.0f, DustCol.A(0.42f), 0.4f);
+                    }
                     if (axe)
                     {
-                        // 李铁牛（史诗 R3 · 旋风油锯）：FxUber 弧形火刃 + 炽热橙金锯齿火轮迸裂！
-                        fx.Burst(Art.Img("fx_fire_vortex"), hp, 1.48f * big, 0.22f, 9518, Color.white.A(0.88f), -260f, 0.72f);
-                        fx.CutLine(hp, tilt, 1.65f * big, Pal.Hex("FF7820"), 0.20f, e.Crit ? 0.12f : 0.095f, 9558);
-                        fx.CutLine(hp, tilt + 74f, 1.12f * big, Pal.Hex("FFE066"), 0.17f, 0.075f, 9557);
-                        fx.Flash(hp, 1.35f * big, Pal.Hex("FF9632").A(0.62f), 0.14f, 9554);
-                        fx.Glint(hp, 1.75f * big, Pal.Hex("FFF4C8"), 0.20f, 9560);
-                        fx.Shards(Art.Img("fx_shard_steel"), hp, e.Crit ? 7 : 5, 0.55f * big, 4.5f * big, Pal.Hex("FFE2A8"), 0.42f, 9550, up, 80f, 10f);
-                        fx.SparkStreaks(hp, e.Crit ? 11 : 7, 0.45f, 6.6f, Pal.Hex("FF9A28"), 0.26f, 9548, 9f, up, 95f);
-                        fx.Smoke(hp, 2, 0.55f, SmokeCol.A(0.45f), 0.52f, 0.18f, 0.35f, 9516);
-                        fx.Decal(Art.Img("fx_crack"), p, e.Crit ? 1.15f : 0.85f, new Color(0.12f, 0.09f, 0.07f, 0.5f), 1.1f, 0.5f, 91);
                         float lean = Random.Range(18f, 34f) * (Random.value < 0.5f ? 1f : -1f);
-                        fx.Linger(Art.Img("wp_axe"), p + new Vector2(Random.Range(-0.15f, 0.15f), -0.12f), 0.90f, 1.15f, lean > 0, lean, true);
-                        Jolt(p, e.Radius * 0.6f, 1.38f * (e.Crit ? 1.45f : 1f), up);
-                        fx.Shake(e.Crit ? 0.065f : 0.03f, 0.09f);
+                        fx.Linger(Art.Img("wp_axe"), p + new Vector2(Random.Range(-0.15f, 0.15f), -0.12f), 0.92f, 1.2f, lean > 0, lean, true);
                     }
-                    else
-                    {
-                        // 王铁柱（稀有 R2 · 剔骨快刀）：干脆利落精钢白刃斩击，克制光雾凸显高品质反差！
-                        fx.CutLine(hp, tilt, 1.28f * big, Pal.Hex("EAF6FF"), 0.16f, e.Crit ? 0.095f : 0.072f, 9558);
-                        if (e.Crit) fx.CutLine(hp, tilt + 92f, 0.92f * big, Pal.Hex("BFE4FF"), 0.14f, 0.06f, 9557);
-                        fx.Glint(hp, 1.12f * big, Color.white, 0.15f, 9560);
-                        fx.SparkStreaks(hp, e.Crit ? 5 : 3, 0.32f, 4.8f, Pal.Hex("FFE29A"), 0.20f, 9548, 8f, up, 65f);
-                        Jolt(p, e.Radius * 0.6f, 1.05f * (e.Crit ? 1.4f : 1f), up);
-                    }
+                    Jolt(p, e.Radius * 0.6f, (axe ? 1.35f : 1.05f) * (e.Crit ? 1.45f : 1f), Away(p));
+                    if (e.Crit || axe) fx.Shake(e.Crit ? 0.06f : 0.025f, 0.09f);
                     HitSfx(e, 0.06f);
                     break;
                 }
@@ -1082,89 +1138,48 @@ namespace Liangshan
                         fx.Decal(Art.Img("fx_crack"), p, e.Radius * 1.4f, new Color(0.12f, 0.09f, 0.07f, 0.58f), 2.0f, 0.5f, 91);
                         fx.Debris(p, 4, 0.22f, 2.2f);
                     }
-                    HeroSfx.Hit(Defs.Hero(e.Hero), false);
+                    HitSfx(e, 0.06f);
                     break;
                 case ShotKind.Slam:
                 {
-                    if (e.Hero == HeroId.GuanSheng)
+                    // 偃月重刀、水磨禅杖重砸落地：贴合杀伤半径的沉稳弧光劈斩 + 碎石地裂 + 贴地扬尘。
+                    float big = e.Crit ? 1.18f : 1f;
+                    var smd = Defs.Hero(e.Hero);
+                    var slamCol = Pal.Hex(smd.Tint ?? "FFB038");
+                    fx.ArcSlash(p + new Vector2(0f, 0.16f), e.Radius * 0.86f * big, e.Radius * 0.34f * big,
+                        -20f, 220f, slamCol, Pal.Hex("FFFCE8"), 0.32f, 9558, 0.54f);
+                    if (smd.Rarity >= 4)
                     {
-                        // 关大爷（传说 R4 · 热熔重刀 / 社火刀阵）：双层 FxUber 熔岩弧光劈斩 + 赤红熔火地裂！
-                        var hp = p + new Vector2(0, 0.32f);
-                        Color magma = Pal.Hex("FF5E14");
-                        Color gold = Pal.Hex("FFD84A");
-                        fx.ArcSlash(hp, e.Radius * 0.92f, e.Radius * 0.36f, -20f, 220f, magma, Pal.Hex("FFFCE8"), 0.32f, 9559, 0.54f);
-                        fx.ArcSlash(hp + new Vector2(0, 0.04f), e.Radius * 0.70f, e.Radius * 0.26f, 200f, -200f, gold, Color.white, 0.28f, 9558, 0.50f);
-                        fx.CutLine(hp, -28f, e.Radius * (e.Crit ? 2.15f : 1.75f), gold, 0.22f, 0.12f, 9560);
-                        fx.GroundWave(p, e.Radius * 1.25f, magma.A(0.9f), 0.42f);
-                        fx.Rise(Art.Img("fx_pillar"), p + new Vector2(0, -0.18f), e.Crit ? 2.2f : 1.65f, 0.45f, magma, WorldFx.Order(p.y - 0.2f), true, 0.32f);
-                        fx.Decal(Art.Img("fx_crack"), p, e.Radius * 1.65f, new Color(0.14f, 0.06f, 0.04f, 0.68f), 2.0f, 0.5f, 91);
-                        fx.Decal(Art.Img("fx_crack"), p, e.Radius * 1.55f, Pal.Hex("FF6E1A").A(0.75f), 1.35f, 0.5f, 92, true);
-                        fx.SparkStreaks(hp, e.Crit ? 12 : 8, 0.48f, 6.8f, gold, 0.28f, 9561, 9f, Vector2.up, 130f);
-                        fx.Glint(hp, e.Crit ? 2.2f : 1.7f, Pal.Hex("FFF6D0"), 0.20f, 9562);
+                        fx.ArcSlash(p + new Vector2(0f, 0.2f), e.Radius * 0.66f * big, e.Radius * 0.26f * big,
+                            200f, -200f, Color.Lerp(slamCol, Pal.Hex("FFD84A"), 0.35f), Color.white, 0.28f, 9557, 0.5f);
+                        fx.Rune(p, e.Radius * 1.9f * big, slamCol.A(0.75f), 0.6f, 80f, 97);
                     }
-                    else if (e.Hero == HeroId.LuJunyi)
-                    {
-                        // 卢宗师（传说 R4 · 横扫村口大招）：双层 FxUber 醒狮金龙弧光横扫 + 高压金雷电弧！
-                        var hp = p + new Vector2(0, 0.34f);
-                        Color lionGold = Pal.Hex("FFD448");
-                        Color arcCyan = Pal.Hex("64F4FF");
-                        fx.ArcSlash(hp, e.Radius * 0.95f, e.Radius * 0.36f, -25f, 230f, lionGold, Color.white, 0.32f, 9559, 0.54f);
-                        fx.ArcSlash(hp + new Vector2(0, 0.04f), e.Radius * 0.72f, e.Radius * 0.26f, 205f, -210f, arcCyan, Color.white, 0.26f, 9558, 0.50f);
-                        fx.GroundWave(p, e.Radius * 1.3f, lionGold.A(0.9f), 0.40f);
-                        fx.Rise(Art.Img("fx_pillar"), p + new Vector2(0, -0.18f), 1.85f, 0.42f, lionGold, WorldFx.Order(p.y - 0.2f), true, 0.30f);
-                        fx.Arc(hp + new Vector2(-0.65f, 0.1f), hp + new Vector2(0.65f, 0.2f), arcCyan, 0.12f, 0.22f, 9562);
-                        fx.SparkStreaks(hp, 9, 0.45f, 6.4f, lionGold, 0.26f, 9561, 7f, Vector2.up, 140f);
-                        fx.Glint(hp, 1.95f, Pal.Hex("FFF8D6"), 0.20f, 9563);
-                    }
-                    else
-                    {
-                        // 鲁大力（史诗 R3 · 千斤夯锤）：紫金震地冲击环 + 真实水泥碎块崩飞 + 地裂印记！
-                        fx.GroundWave(p, e.Radius * 1.12f, Pal.Hex("C48CFF").A(0.82f), 0.38f);
-                        fx.Ring(p + new Vector2(0, 0.18f), e.Radius * 1.15f, Pal.Hex("FFD066"), 0.28f, 9535);
-                        fx.Decal(Art.Img("fx_crack"), p, e.Radius * (e.Crit ? 1.9f : 1.42f), new Color(0.12f, 0.09f, 0.07f, 0.65f), e.Crit ? 2.2f : 1.4f, 0.5f, 91);
-                        fx.Dust(p, e.Radius * 2.0f, DustCol.A(0.58f), 0.55f);
-                        fx.Debris(p, e.Crit ? 6 : 4, 0.23f, 2.5f);
-                    }
+                    fx.GroundWave(p, e.Radius * 0.92f * big, slamCol.A(0.75f), 0.34f);
+                    fx.Glint(p + new Vector2(0f, 0.28f), 1.5f * big, Color.white, 0.18f, 9560);
+                    fx.SparkStreaks(p + new Vector2(0f, 0.18f), e.Crit ? 8 : 5, 0.38f, 5.4f, Pal.Hex("FFE298"), 0.25f, 9555, 9f, Vector2.up, 130f);
+                    fx.Decal(Art.Img("fx_crack"), p, e.Radius * (e.Crit ? 1.65f : 1.25f), new Color(0.12f, 0.09f, 0.07f, 0.58f), e.Crit ? 2.0f : 1.2f, 0.5f, 91);
+                    fx.Dust(p, e.Radius * 1.75f, DustCol.A(0.52f), 0.5f);
+                    fx.Debris(p, e.Crit ? 5 : 3, 0.20f, 2.2f);
                     Jolt(p, e.Radius, e.Crit ? 2.0f : 1.5f);
-                    fx.Shake(e.Crit ? 0.11f : 0.06f, e.Crit ? 0.18f : 0.12f);
-                    HeroSfx.Hit(Defs.Hero(e.Hero), false);
+                    fx.Shake(e.Crit ? 0.10f : 0.045f, e.Crit ? 0.16f : 0.10f);
+                    HitSfx(e, 0.06f);
                     break;
                 }
                 case ShotKind.Spear:
                 {
+                    // 一枪捅穿：顺着枪尖方向笔直刺穿整列外星军（对齐真实 2.2 格穿透判定区，绝不混用横砍弯刀光！）
                     var hp = p + new Vector2(0, 0.45f);
                     var dir = Away(p).normalized;
-                    if (e.Hero == HeroId.LinChong)
-                    {
-                        // 林班长（传说 R4 · 液氮冰枪）：FxUber 双螺旋极寒液氮枪罡贯穿整列 + 冰晶簇迸射！
-                        Color cryo = Pal.Hex("5CF2FF");
-                        fx.SpearThrust(hp - dir * 0.25f, hp + dir * 2.35f, cryo, Color.white, e.Crit ? 0.64f : 0.50f, 0.28f, 9521);
-                        fx.Ring(hp, e.Crit ? 1.28f : 0.96f, cryo, 0.24f, 9535);
-                        fx.Rise(Art.Img("fx_icecrystal"), p + new Vector2(Random.Range(-0.14f, 0.14f), -0.08f), e.Crit ? 1.45f : 1.08f, 0.68f, Color.white, WorldFx.Order(p.y - 0.1f), true, 0.45f);
-                        fx.Shards(Art.Img("fx_shard_ice"), hp, e.Crit ? 8 : 5, 0.56f, 4.8f, Color.white, 0.44f, 9550, dir, 65f, 8f);
-                        fx.Glint(hp, e.Crit ? 1.85f : 1.38f, Pal.Hex("EAFFFF"), 0.18f, 9552);
-                        fx.Decal(Art.Img("fx_scorch"), p, 1.25f, Pal.Hex("BFEFFF").A(0.58f), 1.6f, 0.5f, 92);
-                    }
-                    else if (e.Hero == HeroId.LuJunyi)
-                    {
-                        // 卢宗师（传说 R4 · 醒狮金枪）：FxUber 金龙螺旋破阵枪罡贯穿整列 + 金青闪电链迸裂！
-                        Color lionGold = Pal.Hex("FFD448");
-                        fx.SpearThrust(hp - dir * 0.25f, hp + dir * 2.30f, lionGold, Pal.Hex("FFFCE8"), e.Crit ? 0.62f : 0.48f, 0.28f, 9521);
-                        fx.Arc(hp - dir * 0.2f, hp + dir * 1.45f, Pal.Hex("64F4FF"), 0.11f, 0.18f, 9548);
-                        fx.Glint(hp, e.Crit ? 1.85f : 1.42f, Pal.Hex("FFF6C8"), 0.18f, 9552);
-                        fx.SparkStreaks(hp + dir * 0.35f, e.Crit ? 9 : 6, 0.42f, 5.8f, lionGold, 0.24f, 9545, 6f, dir, 50f);
-                    }
-                    else
-                    {
-                        // 徐农机（史诗 R3 · 液压抓钳）：重型工程钢钳咬合冲击环 + 金色金属火花！
-                        Color clampGold = Pal.Hex("FFC43D");
-                        fx.Ring(hp, e.Crit ? 1.05f : 0.80f, clampGold, 0.22f, 9534);
-                        fx.CutLine(hp, 38f, 1.15f, clampGold, 0.16f, 0.08f, 9536);
-                        fx.CutLine(hp, -38f, 1.15f, clampGold, 0.16f, 0.08f, 9536);
-                        fx.Glint(hp, e.Crit ? 1.45f : 1.12f, Pal.Hex("FFF0C2"), 0.16f, 9538);
-                        fx.Shards(Art.Img("fx_shard_steel"), hp, e.Crit ? 6 : 4, 0.48f, 4.0f, Pal.Hex("FFE298"), 0.38f, 9550, dir, 65f, 9f);
-                        fx.SparkStreaks(hp + dir * 0.25f, e.Crit ? 7 : 4, 0.36f, 5.2f, clampGold, 0.22f, 9540, 7f, dir, 55f);
-                    }
+                    var sd = Defs.Hero(e.Hero);
+                    var st = Pal.Hex(sd.Tint ?? "DCEFFF");
+                    fx.SpearThrust(hp - dir * 0.25f, hp + dir * 2.2f, st, Color.Lerp(st, Color.white, 0.72f),
+                        (e.Crit ? 0.56f : 0.44f) * (sd.Rarity >= 4 ? 1.12f : 1f), 0.28f, 9521);
+                    if (sd.Rarity >= 4)
+                        fx.Ring(hp + dir * 0.25f, e.Crit ? 0.78f : 0.62f, Color.Lerp(st, Color.white, 0.45f), 0.24f, 9532);
+                    fx.Glint(hp, e.Crit ? 1.45f : 1.08f, Color.white, 0.16f, 9537);
+                    fx.SparkStreaks(hp + dir * 0.35f, e.Crit ? 6 : 4, 0.34f, 4.8f, Color.Lerp(st, Color.white, 0.5f), 0.22f, 9520, 5f, dir, 32f);
+                    fx.Shards(Art.Img("fx_shard_steel"), hp, e.Crit ? 5 : 3, 0.42f, 3.6f, Pal.Hex("F2F6FA"), 0.36f, 9550, dir, 42f, 9f);
+                    if (B.SlowOf(e.Hero) > 0) fx.Decal(Art.Img("fx_scorch"), p, 0.9f, Pal.Hex("BFE6FF").A(0.45f), 1.2f, 0.5f, 92);
                     Jolt(p + new Vector2(0, 1f), 1.3f, e.Crit ? 1.5f : 1.15f, dir);
                     if (e.Crit) fx.Shake(0.05f, 0.09f);
                     HitSfx(e, 0.06f);
@@ -1172,80 +1187,85 @@ namespace Liangshan
                 }
                 case ShotKind.Stone when Defs.Hero(e.Hero).Kind == Sim.Role.Mage:
                 {
-                    // 马包工（稀有 R2 · 磁化红砖）：1星起真实范围电磁震波，特效严格按真实判定半径 e.Radius 缩放！
-                    var mag = Pal.Hex(Defs.Hero(e.Hero).Tint ?? "FFD24A");
+                    // 金砖镇魔：1星起真实范围金光震波，特效严格按真实判定半径 e.Radius 缩放，选「金印扩阵/升星/乾坤重印」肉眼可见法印暴涨！
+                    var gold = Pal.Hex(Defs.Hero(e.Hero).Tint ?? "FFD24A");
                     float rVis = Mathf.Max(0.85f, e.Radius);
                     float big = (e.Crit ? 1.28f : 1f) * (e.Value >= 1.5f ? 1.18f : e.Value >= 0.8f ? 1.08f : 1f);
-                    fx.Burst(Art.Img("fx_hit"), p + new Vector2(0, 0.35f), rVis * 1.05f * big, 0.20f, 9510, Pal.Hex("FF7238"), 0, 0.4f, true);
-                    fx.GroundWave(p, rVis * 1.02f, mag.A(0.90f), 0.40f);
-                    fx.Rune(p, rVis * 1.35f, Pal.Hex("FFE882").A(e.Value >= 0.8f ? 0.80f : 0.58f), 0.52f, 75f, 97, 0.48f);
+                    fx.Burst(Art.Img("fx_hit"), p + new Vector2(0, 0.35f), rVis * 1.05f * big, 0.22f, 9510, gold, 0, 0.4f, true);
+                    fx.GroundWave(p, rVis * 1.02f, gold.A(0.92f), 0.42f);
+                    fx.Rune(p, rVis * 1.38f, Pal.Hex("FFE882").A(e.Value >= 0.8f ? 0.82f : 0.62f), 0.55f, 75f, 97, 0.48f);
+                    if (e.Value >= 0.8f)
+                        fx.GroundWave(p, rVis * 1.22f, Pal.Hex("FFF2A8").A(0.85f), 0.46f);
                     if (e.Value >= 1.8f)
-                        fx.Rune(p, Art.Img("fx_aoyi_seal"), rVis * 1.65f, Pal.Hex("FFE26A").A(0.88f), 0.75f, 80f, 98, 0.48f, true);
-                    fx.LightPool(p, rVis * 1.85f, mag.A(0.60f), 0.42f);
-                    fx.Glint(p + new Vector2(0, 0.42f), 1.35f * big, Pal.Hex("FFF6D0"), 0.16f, 9522);
-                    fx.SparkStreaks(p + new Vector2(0, 0.3f), e.Crit ? 7 : 5, 0.38f, 5.2f, mag, 0.24f, 9521, 9f, Vector2.up, 115f);
-                    fx.Dust(p, rVis * 1.15f, Pal.Hex("D96B43").A(0.48f), 0.42f);
+                        fx.Rune(p, Art.Img("fx_aoyi_seal"), rVis * 1.70f, Pal.Hex("FFE26A").A(0.90f), 0.78f, 80f, 98, 0.48f, true);
+                    fx.LightPool(p, rVis * 1.95f, gold.A(0.68f), 0.45f);
+                    fx.Rise(Art.Img("fx_pillar"), p + new Vector2(0, -0.2f), (0.85f + rVis * 0.5f) * big, 0.45f, gold, WorldFx.Order(p.y - 0.2f), true, 0.3f);
+                    fx.Sparks(Art.Img("fx_star"), p + new Vector2(0, 0.4f), e.Crit ? 6 : 4, 0.18f, 2.8f, gold, 0.45f, 9520, 5f, true);
+                    fx.Glint(p + new Vector2(0, 0.45f), 1.6f * big, Pal.Hex("FFF6D0"), 0.18f, 9522);
+                    fx.SparkStreaks(p + new Vector2(0, 0.3f), e.Crit ? 8 : 5, 0.4f, 5.5f, Pal.Hex("FFE08A"), 0.26f, 9521, 9f, Vector2.up, 120f);
+                    fx.Dust(p, rVis * 1.15f, DustCol.A(0.4f), 0.45f);
                     Jolt(p, rVis * 0.85f, e.Crit ? 1.4f : 0.95f, Vector2.down * 0.4f + Away(p) * 0.2f);
                     if (e.Crit || e.Value >= 1.8f) fx.Shake(0.08f, 0.14f);
                     HitSfx(e, 0.1f);
                     break;
                 }
                 case ShotKind.Stone:
-                {
-                    if (e.Hero == HeroId.ZhangQing)
+                    fx.Burst(Art.Img("fx_hit"), p + new Vector2(0, 0.45f), e.Crit ? 1.15f : 0.72f, 0.16f, 9510, e.Value >= 0.8f ? Pal.Hex("78F4FF") : Pal.Hex("EDE4D2"), 0, 0.4f, true);
+                    if (e.Value >= 0.8f)
                     {
-                        // 张雀神（史诗 R3 · 雀神飞牌）：翠绿金辉麻将牌脆响弹射 + 迷你發财牌迸飞！
-                        Color jade = Pal.Hex("38E898");
-                        fx.Ring(p + new Vector2(0, 0.42f), e.Crit ? 0.85f : 0.62f, jade, 0.20f, 9515);
-                        if (e.Value >= 0.8f)
-                            fx.GroundWave(p, e.Radius * 1.1f, Pal.Hex("62F0FF").A(0.82f), 0.36f);
-                        fx.Glint(p + new Vector2(0, 0.45f), e.Crit ? 1.38f : 1.05f, Pal.Hex("FFD84A"), 0.16f, 9522);
-                        fx.Sparks(Art.Img("fx_rock0"), p + new Vector2(0, 0.44f), e.Crit ? 3 : 2, 0.22f, 2.8f, Color.white, 0.38f, 9520, 7.5f);
-                        fx.SparkStreaks(p + new Vector2(0, 0.42f), e.Crit ? 6 : 4, 0.32f, 4.8f, jade, 0.22f, 9521, 7f, Away(p), 90f);
+                        // 张清「金石贯通 / 碎玉星河」：碧玉飞石弹跳激起清脆碎玉波纹！
+                        fx.GroundWave(p, e.Radius * 1.1f, Pal.Hex("62F0FF").A(0.82f), 0.36f);
+                        if (e.Value >= 1.8f) fx.Glint(p + new Vector2(0, 0.42f), 1.45f, Pal.Hex("B8FAFF"), 0.18f, 9523);
                     }
-                    else
-                    {
-                        fx.Burst(Art.Img("fx_hit"), p + new Vector2(0, 0.45f), e.Crit ? 1.15f : 0.72f, 0.16f, 9510, Pal.Hex("EDE4D2"), 0, 0.4f, true);
-                        fx.Sparks(Art.Img("fx_rock2"), p + new Vector2(0, 0.4f), e.Crit ? 4 : 2, 0.12f, 2.4f, Color.white, 0.4f, 9520, 7f);
-                        fx.SparkStreaks(p + new Vector2(0, 0.42f), e.Crit ? 5 : 3, 0.28f, 4.2f, Pal.Hex("FFF0D0"), 0.2f, 9521, 8f, Away(p), 90f);
-                    }
+                    fx.Sparks(Art.Img("fx_rock2"), p + new Vector2(0, 0.4f), e.Crit ? 4 : 2, 0.12f, 2.4f, Color.white, 0.4f, 9520, 7f);
+                    fx.SparkStreaks(p + new Vector2(0, 0.42f), e.Crit ? 5 : 3, 0.28f, 4.2f, e.Value >= 0.8f ? Pal.Hex("A8FAFF") : Pal.Hex("FFF0D0"), 0.2f, 9521, 8f, Away(p), 90f);
                     Jolt(p, 0.38f, e.Crit ? 0.95f : 0.58f, Away(p));
                     HitSfx(e, 0.05f);
                     break;
-                }
                 case ShotKind.Wind:
                 {
-                    if (e.Hero == HeroId.SunErniang)
+                    var wd = Defs.Hero(e.Hero);
+                    var wc = Pal.Hex(wd.Tint ?? "9FF5D8");
+                    var wHi = Color.Lerp(wc, Color.white, 0.55f);
+                    if (e.Hero == HeroId.ZhuWu)
                     {
-                        // 孙辣妹（稀有 R2 · 魔鬼辣雾）：火红呛人辣椒粉浓烟翻腾！
-                        Color spicy = Pal.Hex("FF4824");
-                        fx.Smoke(p + new Vector2(0, 0.32f), e.Crit ? 5 : 4, 0.88f, spicy.A(0.58f), 0.95f, e.Radius * 0.55f, 0.55f, 9482);
-                        fx.GroundWave(p, e.Radius * 0.95f, Pal.Hex("FF7E2E").A(0.7f), 0.35f);
-                        fx.SparkStreaks(p + new Vector2(0, 0.3f), 5, 0.36f, 4.2f, Pal.Hex("FFB038"), 0.26f, 9485, 2f);
+                        // 朱武「八阵图」：展开双层奇门八卦阵印锁困外星军，不用狂风刀刃
+                        fx.Rune(p, e.Radius * 2.1f, Pal.Hex("6CAEFF").A(0.92f), 1.25f, -75f, 97, 0.48f);
+                        fx.Rune(p, Art.Img("fx_aoyi_seal"), e.Radius * 1.45f, Pal.Hex("FFE28A").A(0.78f), 1.05f, 65f, 98, 0.48f, true);
+                        fx.GroundWave(p, e.Radius * 0.95f, wHi.A(0.68f), 0.45f);
+                        fx.Motes(p, 6, e.Radius * 0.65f, wc, 0.85f);
+                    }
+                    else if (e.Hero == HeroId.SunErniang)
+                    {
+                        // 孙二娘「蒙汗药」：药包炸开浓柔紫雾迷烟与眩晕小星点
+                        fx.Smoke(p + new Vector2(0, 0.25f), 5, 0.95f, Pal.Hex("B46CF0").A(0.48f), 1.05f, e.Radius * 0.65f, 0.36f);
+                        fx.LightPool(p, e.Radius * 1.6f, Pal.Hex("C878FF").A(0.45f), 0.65f);
+                        fx.GroundWave(p, e.Radius * 0.88f, Pal.Hex("E2A8FF").A(0.6f), 0.42f);
+                        fx.Sparks(Art.Img("fx_star"), p + new Vector2(0, 0.45f), 5, 0.20f, 2.2f, Pal.Hex("F4D4FF"), 0.55f, 9482, 2.5f, true);
                     }
                     else if (e.Hero == HeroId.RuanXiaoqi)
                     {
-                        // 阮老七（稀有 R2 · 深水大网）：尼龙大网兜头罩定地面 + 碧蓝水花溅射！
-                        fx.Decal(Art.Img("wp_net"), p + new Vector2(0, 0.15f), e.Radius * 1.65f, Color.white.A(0.88f), 1.35f, 0.62f, 98);
-                        fx.Ring(p + new Vector2(0, 0.22f), e.Radius * 1.05f, Pal.Hex("5AD8FF"), 0.32f, 9482);
-                        fx.SparkStreaks(p + new Vector2(0, 0.28f), 5, 0.38f, 4.2f, Pal.Hex("B8F4FF"), 0.26f, 9485, 6f);
-                    }
-                    else if (e.Hero == HeroId.ZhuWu)
-                    {
-                        // 朱棋王（史诗 R3 · 楚河棋阵）：蓝金双色全息战术棋盘大阵展开！
-                        fx.Rune(p, e.Radius * 2.25f, Pal.Hex("66B8FF").A(0.92f), 1.25f, -90f, 97);
-                        fx.Rune(p, Art.Img("fx_sigil"), e.Radius * 1.55f, Pal.Hex("FFD84A").A(0.85f), 1.15f, 110f, 98, 0.5f, true);
-                        fx.Ring(p + new Vector2(0, 0.2f), e.Radius * 1.25f, Pal.Hex("8FD0FF"), 0.36f, 9482);
-                        fx.Glint(p + new Vector2(0, 0.35f), 1.45f, Pal.Hex("FFF4C8"), 0.18f, 9486);
+                        // 阮小七「天罗地网」：大网张开罩地定身 + 村口碧浪水花
+                        fx.Linger(Art.Img("wp_net"), p + new Vector2(0, 0.12f), e.Radius * 1.45f, 1.05f, false, Random.Range(-15f, 15f));
+                        fx.GroundWave(p, e.Radius * 0.95f, Pal.Hex("78DCFF").A(0.72f), 0.42f);
+                        fx.SparkStreaks(p + new Vector2(0, 0.25f), 6, 0.30f, 3.8f, Pal.Hex("B8F2FF"), 0.26f, 9482, 5f, Vector2.up, 130f);
                     }
                     else
                     {
-                        // 樊飞手（传说 R4 · 旋风涡流）：FxUber 立体螺旋龙卷风柱 + 金青风暴气刃！
-                        fx.Tornado(p, e.Radius, Pal.Hex("42E8D8"), Pal.Hex("F2FFFF"), 0.62f);
-                        fx.GroundWave(p, e.Radius * 1.15f, Pal.Hex("FFE066").A(0.75f), 0.36f);
-                        fx.SparkStreaks(p + new Vector2(0, 0.32f), 7, 0.52f, 5.2f, Pal.Hex("B8FAFF"), 0.28f, 9485, 0f);
+                        // 樊瑞「旋风咒」与风系冲击：立体螺旋龙卷风柱 + 呼啸青风波；「风眼引力/千刃风暴」追加高速青碧风刃旋环！
+                        if (e.Hero == HeroId.FanRui)
+                        {
+                            fx.Tornado(p, e.Radius * (e.Crit ? 1.05f : 0.85f) * (e.Value >= 1.5f ? 1.2f : 1f), wc, wHi, 0.62f);
+                            if (e.Value >= 0.8f)
+                                fx.Burst(Art.Img("fx_spin_vortex"), p + new Vector2(0, 0.34f), e.Radius * 1.55f, 0.42f, 9481, Pal.Hex("68F8D8").A(0.88f), -420f, 0.35f, true);
+                            if (e.Value >= 1.8f)
+                                fx.Burst(Art.Img("fx_spin_vortex"), p + new Vector2(0, 0.40f), e.Radius * 1.95f, 0.46f, 9483, Pal.Hex("C8FFF0").A(0.75f), 520f, 0.30f, true);
+                        }
+                        fx.Burst(Art.Img("fx_wave"), p + new Vector2(0, 0.3f), e.Radius * 1.65f, 0.45f, 9480, wc.A(0.82f), 240f, 0.4f, true);
+                        fx.GroundWave(p, e.Radius, wHi.A(0.6f), 0.40f);
+                        fx.SparkStreaks(p + new Vector2(0, 0.3f), wd.Rarity >= 4 || e.Value >= 1.8f ? 8 : 5, 0.42f, 4.0f, wHi, 0.32f, 9482, 0f);
                     }
-                    Jolt(p, e.Radius, 0.45f);
+                    Jolt(p, e.Radius, wd.Rarity >= 4 ? 0.55f : 0.38f);
                     HitSfx(e, 0.2f);
                     break;
                 }
@@ -1261,53 +1281,48 @@ namespace Liangshan
                     fx.LightPool(p, e.Radius * 3f, Pal.Hex("8FD8FF").A(0.8f), 0.8f);
                     fx.ScreenFlash(Pal.Hex("D8F0FF").A(0.3f), 0.3f);
                     fx.Shake(0.15f, 0.3f);
-                    Sfx.Play(Snd.UltThunder, 0.6f, 1.3f);
+                    Sfx.Play(Snd.IceShatter, 0.82f);
                     break;
                 case ShotKind.Fireball:
-                {
-                    // 秦厂长（传说 R4 · 高爆礼花 / 除夕总攻）：16帧体积礼花爆云 + 多色庆典牡丹火花绽放！
-                    float sc = e.Crit ? 1.45f : 1.05f;
-                    Explosion(p, e.Radius, sc, 4);
-                    var center = p + new Vector2(0, 0.45f);
-                    fx.Ring(center, e.Radius * 1.45f, Pal.Hex("FFD84A"), 0.36f, 9534);
-                    fx.SparkStreaks(center, e.Crit ? 10 : 7, 0.54f, 7.2f, Pal.Hex("FF3B30"), 0.38f, 9536, 4.5f);
-                    fx.SparkStreaks(center, e.Crit ? 10 : 7, 0.52f, 6.8f, Pal.Hex("FFD84A"), 0.40f, 9537, 4.5f);
-                    fx.SparkStreaks(center, e.Crit ? 8 : 5, 0.48f, 6.4f, Pal.Hex("4CEEFF"), 0.36f, 9538, 4.5f);
-                    fx.SparkStreaks(center, e.Crit ? 6 : 4, 0.46f, 6.0f, Pal.Hex("E86BFF"), 0.36f, 9539, 4.5f);
-                    fx.Sparks(Art.Img("fx_star"), center, e.Crit ? 8 : 5, 0.24f, 3.8f, Pal.Hex("FFE668"), 0.48f, 9540, 3.5f, true);
-                    fx.Glint(center, e.Radius * (e.Crit ? 2.1f : 1.65f), Pal.Hex("FFF8D8"), 0.22f, 9542);
-                    Jolt(p, e.Radius, e.Crit ? 1.35f : 0.95f);
-                    fx.Shake(e.Crit ? 0.11f : 0.06f, 0.16f);
+                    Explosion(p, e.Radius, e.Crit ? 1.35f : 0.9f, Defs.Hero(e.Hero).Rarity);
+                    fx.FirePool(p, e.Radius * 0.8f, Pal.Hex("FF4A14"), Pal.Hex("FFE68A"), 1.4f);
+                    fx.GroundWave(p, e.Radius * 1.12f, Pal.Hex("FF8A28").A(0.78f), 0.38f);
+                    Jolt(p, e.Radius, e.Crit ? 1.3f : 0.9f);
+                    if (e.Crit) fx.Shake(0.1f, 0.16f);
                     HitSfx(e, 0.06f);
                     break;
-                }
                 case ShotKind.Lasso:
-                {
-                    // 胡三妹（传说 R4 · 电磁红索 / 五花大绑）：赤金双色电磁束缚光环 + 锁敌电弧！
-                    var hp = p + new Vector2(0, 0.42f);
-                    fx.Burst(Art.Img("fx_hit"), hp, 1.05f, 0.20f, 9510, Pal.Hex("FF4E42"), 0, 0.4f, true);
-                    fx.Ring(hp, 1.15f, Pal.Hex("FF3B30"), 0.38f, 9514);
-                    fx.Ring(hp, 0.82f, Pal.Hex("FFD84A"), 0.32f, 9515);
-                    fx.Arc(hp + new Vector2(-0.35f, -0.1f), hp + new Vector2(0.35f, 0.15f), Pal.Hex("FFD84A"), 0.09f, 0.22f, 9516);
-                    fx.Glint(hp, 1.42f, Pal.Hex("FFF0C8"), 0.18f, 9518);
-                    Jolt(p, 0.35f, 0.72f, Vector2.down);
+                    fx.Burst(Art.Img("fx_hit"), p + new Vector2(0, 0.45f), 0.8f, 0.18f, 9510, Pal.Hex("FF8A8A"), 0, 0.4f, true);
+                    fx.Ring(p + new Vector2(0, 0.3f), 0.9f, Pal.Hex("E04848"), 0.35f);
+                    fx.Glint(p + new Vector2(0, 0.45f), 1.0f, Pal.Hex("FFD8D0"), 0.15f, 9512);
+                    if (Defs.Hero(e.Hero).Rarity >= 4)
+                    {
+                        var lh = p + new Vector2(0, 0.45f);
+                        fx.ArcSlash(lh, 0.7f, 0.22f, 150f, -160f, Pal.Hex("F03C38"), Pal.Hex("FFE6B0"), 0.2f, 9558, 0.74f);
+                        fx.ArcSlash(lh, 0.58f, 0.18f, -30f, 160f, Pal.Hex("FFB830"), Color.white, 0.18f, 9557, 0.74f);
+                    }
+                    Jolt(p, 0.3f, 0.6f, Vector2.down);
                     HitSfx(e, 0.06f);
                     break;
-                }
+                case ShotKind.Bolt:
+                    // 敌方弩手箭矢钉入防线木石垛口
+                    fx.SparkStreaks(p + new Vector2(0, 0.22f), 3, 0.18f, 2.8f, Pal.Hex("FFE4B8"), 0.16f, 9505, 5f, Vector2.up, 90f);
+                    if (_hitSfxGap <= 0) { Sfx.Play(Snd.ArrowHit, 0.38f, 0.92f); _hitSfxGap = 0.06f; }
+                    break;
                 case ShotKind.Hammer:
                     fx.Burst(Art.Img("fx_hit"), p + new Vector2(0, 0.4f), 1.4f, 0.25f, 9510, Pal.Hex("FFD0A0"), 0, 0.4f, true);
                     fx.Debris(p, 4, 0.2f, 2.4f);
                     fx.Glint(p + new Vector2(0, 0.4f), 2.0f, Pal.Hex("FFF0D8"), 0.2f, 9512);
                     fx.SparkStreaks(p + new Vector2(0, 0.3f), 8, 0.45f, 6f, Pal.Hex("FFD27A"), 0.3f, 9511, 10f, Vector2.up, 140f);
                     fx.Shake(0.12f, 0.2f);
-                    Sfx.Play(Snd.WallHit, 0.7f, 0.8f);
+                    Sfx.Play(Snd.Hammer, 0.68f, 0.96f);
                     break;
             }
         }
 
         /// <summary>
         /// p 附近 r 内的敌人吃一下顿帧和击退。dir 不给就从 p 往外推（爆炸、砸地）；
-        /// 好汉都在寨墙上往上打，单体命中一律往城门方向推。
+        /// 乡亲都在防线上往上打，单体命中一律往城门方向推。
         /// </summary>
         void Jolt(Vector2 p, float r, float pow, Vector2? dir = null)
         {
@@ -1339,12 +1354,12 @@ namespace Liangshan
             switch ((BossSkill)e.Value)
             {
                 case BossSkill.Hammer:
-                    fx.Say(top, "电磁飞锤", WorldFx.Tx.Skill, Pal.Hex("FFB070"), 0.96f);
+                    fx.Say(top, "流星飞锤", WorldFx.Tx.Skill, Pal.Hex("FFB070"), 0.96f);
                     Sfx.Play(Snd.Whip, 0.5f, 0.7f);
                     Sfx.Play(Snd.Warn, 0.3f);
                     break;
                 case BossSkill.Charge:
-                    fx.Say(top, "超光速突袭", WorldFx.Tx.Skill, Pal.Hex("FF8A6A"), 1.04f);
+                    fx.Say(top, "冲锋", WorldFx.Tx.Skill, Pal.Hex("FF8A6A"), 1.04f);
                     fx.Dust(p, 3f, DustCol.A(0.7f), 0.8f, 95);
                     fx.GroundWave(p, 2.2f, Pal.Hex("FFC8A0").A(0.7f), 0.4f);
                     Sfx.Play(Snd.Horse, 0.7f, 0.85f);
@@ -1353,7 +1368,7 @@ namespace Liangshan
                 case BossSkill.Summon:
                 {
                     bool water = B.Enemies.Find(x => x.Id == e.EnemyId)?.Def.Kind == EnemyKind.HeTao;
-                    fx.Say(top, water ? "潜行怪出舱" : "飞艇编队折跃", WorldFx.Tx.Skill, Pal.Hex(water ? "8FD0FF" : "FFB070"), 0.92f);
+                    fx.Say(top, water ? "水鬼出水" : "连环马来援", WorldFx.Tx.Skill, Pal.Hex(water ? "8FD0FF" : "FFB070"), 0.92f);
                     if (water) fx.GroundWave(p, 2.6f, Pal.Hex("8FD0FF").A(0.7f), 0.5f);
                     else fx.Dust(p + new Vector2(0, 0.6f), 4f, DustCol.A(0.8f), 0.8f, 95);
                     Sfx.Play(water ? Snd.Water : Snd.Horse, 0.6f, water ? 0.8f : 1f);
@@ -1361,40 +1376,42 @@ namespace Liangshan
                     break;
                 }
                 case BossSkill.Drum:
-                    fx.Say(top, "声波加速", WorldFx.Tx.Skill, Pal.Hex("FFC070"), 0.96f);
+                    fx.Say(top, "擂鼓催阵", WorldFx.Tx.Skill, Pal.Hex("FFC070"), 0.96f);
                     fx.GroundWave(p, e.Radius, Pal.Hex("FFC070").A(0.6f), 0.6f);
                     fx.Ring(p + new Vector2(0, 0.8f), 1.6f, Pal.Hex("FFC070"), 0.4f);
                     Sfx.Play(Snd.Drum, 0.7f, 0.9f);
                     break;
                 case BossSkill.Leap:
-                    fx.Say(top, "星兽猛扑", WorldFx.Tx.Skill, Pal.Hex("FF9A4A"), 1.00f);
+                    fx.Say(top, "猛虎扑击", WorldFx.Tx.Skill, Pal.Hex("FF9A4A"), 1.00f);
                     fx.Dust(p, 3.2f, DustCol.A(0.8f), 0.8f, 95);
                     fx.GroundWave(p, 2.4f, Pal.Hex("FFC8A0").A(0.7f), 0.4f);
                     fx.Shake(0.12f, 0.2f);
-                    Sfx.Play(Snd.UltFist, 0.6f, 1.1f);
+                    Sfx.Play(Snd.Hammer, 0.72f, 0.82f);
                     break;
                 case BossSkill.Ram:
-                    fx.Say(top, "巨钻撞墙", WorldFx.Tx.Skill, Pal.Hex("FF8A6A"), 1.04f);
+                    fx.Say(top, "撞车破门", WorldFx.Tx.Skill, Pal.Hex("FF8A6A"), 1.04f);
                     fx.Debris(p + new Vector2(0, -0.6f), 8, 0.3f, 3f);
                     fx.Shake(0.25f, 0.35f);
                     Sfx.Play(Snd.WallHit, 0.9f, 0.7f);
                     break;
                 case BossSkill.Volley:
-                    fx.Say(top, "母舰齐射", WorldFx.Tx.Skill, Pal.Hex("FFB070"), 0.96f);
-                    Sfx.Play(Snd.Bow, 0.6f, 0.8f);
+                    fx.Say(top, "楼车齐射", WorldFx.Tx.Skill, Pal.Hex("FFB070"), 0.96f);
+                    Sfx.Play(Snd.Bow, 0.65f, 0.92f);
                     Sfx.Play(Snd.Warn, 0.3f);
                     break;
                 case BossSkill.Ball:
-                    fx.Say(top, "行星抽射", WorldFx.Tx.Skill, Pal.Hex("FFB070"), 0.96f);
-                    Sfx.Play(Snd.Bomb, 0.4f, 1.3f);
+                    fx.Say(top, "蹴鞠火球", WorldFx.Tx.Skill, Pal.Hex("FFB070"), 0.96f);
+                    Sfx.Play(Snd.Fist, 0.55f, 1.08f);
+                    Sfx.Play(Snd.FireBeam, 0.45f, 1.08f);
                     break;
                 case BossSkill.Shield:
                     bool coin = B.Enemies.Find(x => x.Id == e.EnemyId)?.Def.Kind == EnemyKind.ZhuChaofeng;
-                    fx.Say(top, coin ? "星币充能" : "氪金护盾", WorldFx.Tx.Skill, Pal.Hex("FFC63A"), 1.00f);
+                    fx.Say(top, coin ? "撒钱买命" : "护体金光", WorldFx.Tx.Skill, Pal.Hex("FFC63A"), 1.00f);
                     if (coin) fx.Sparks(Art.Coin, p + new Vector2(0, 1.4f), 10, 0.3f, 3f, Color.white, 0.8f, 9450, 5f, true);
                     fx.Ring(p + new Vector2(0, 1.2f), 2.4f, Pal.Gold, 0.6f);
                     fx.Flash(p + new Vector2(0, 1.2f), 4f, Pal.Gold.A(0.5f), 0.3f);
-                    Sfx.Play(Snd.Jackpot, 0.4f);
+                    if (coin) Sfx.Play(Snd.Coin, 0.65f, 0.96f);
+                    Sfx.Play(Snd.ArraySeal, 0.58f, coin ? 1.15f : 1.05f);
                     break;
             }
         }
@@ -1404,7 +1421,7 @@ namespace Liangshan
         static readonly Color ScorchCol = new Color(0.07f, 0.05f, 0.04f, 0.6f);
         static readonly Color DustCol = new Color(0.86f, 0.78f, 0.64f, 1f);
 
-        /// <summary>商业级分层爆炸：16帧体积火云图集（R3/R4）+ FxUber 噪波碎散火舌 + 地面焦痕与火星。</summary>
+        /// <summary>炸弹爆炸：紧贴杀伤半径的精绘爆心（保留原画红橙火舌与烟团层次 + 噪波消散）+ 冲击波 + 焦痕 + 飞溅火星，比例克制绝不刷白。</summary>
         void Explosion(Vector2 p, float radius, float scale, int rarity = 2)
         {
             var fx = WorldFx.I;
@@ -1418,8 +1435,11 @@ namespace Liangshan
                 fx.Ring(p + new Vector2(0, 0.05f), r * 1.25f, Pal.Hex("FFC24A"), 0.34f, 9500);
                 fx.Shards(Art.Img("fx_rock2"), center, 5, 0.26f, 4.6f, Pal.Hex("FF8A3A"), 0.5f, 9534, Vector2.up, 150f, 9f);
             }
-            fx.DissolveBurst(Art.Img("fx_explode"), center, r * 1.28f, 0.34f + 0.07f * scale, 9505, Color.white, false, 0.52f, 16f, 0.035f);
-            fx.DissolveBurst(Art.Img("fx_fireball"), center, r * 0.96f, 0.22f + 0.05f * scale, 9520, new Color(1f, 0.78f, 0.45f, 0.45f), true, 0.42f, -22f, 0.045f);
+            // 保留 fx_explode 原画丰富的红橙火舌与深灰烟角，只用 FxUber 做边缘噪波碎散！
+            fx.DissolveBurst(Art.Img("fx_explode"), center, r * 1.28f, 0.34f + 0.07f * scale, 9505,
+                Color.white, false, 0.52f, 16f, 0.035f);
+            fx.DissolveBurst(Art.Img("fx_fireball"), center, r * 0.96f, 0.22f + 0.05f * scale, 9520,
+                new Color(1f, 0.78f, 0.45f, 0.45f), true, 0.42f, -22f, 0.045f);
             fx.LightPool(p, r * 1.55f, Fire.A(0.50f), 0.34f + 0.08f * scale);
             fx.GroundWave(p, r * 0.85f, Pal.Hex("FFB860").A(0.68f), 0.30f);
             fx.Decal(Art.Img("fx_scorch"), p, r * 1.25f, ScorchCol.A(0.40f), 1.2f + 0.6f * scale);
@@ -1430,17 +1450,20 @@ namespace Liangshan
             if (scale >= 1.8f) fx.Debris(p, 4, 0.20f, 2.4f);
         }
 
+        /// <summary>爆裂箭专属轻爆：清脆利落的八芒火药星花 + 纤细赤金冲击小环 + 零星火星，严贴 0.95 格半径，绝不糊满屏蘑菇云与焦坑。</summary>
         void ArrowBlast(Vector2 p, float radius, HeroDef hd)
         {
             var fx = WorldFx.I;
             var center = p + new Vector2(0, 0.34f);
             var tint = hd != null && hd.Tint != null ? Color.Lerp(Pal.Hex(hd.Tint), Pal.Hex("FF9628"), 0.65f) : Pal.Hex("FF9628");
-            fx.DissolveBurst(Art.Img("fx_arrow_blast"), center, radius * 1.15f, 0.24f, 9522, Color.white, false, 0.45f, Random.Range(-25f, 25f), 0.03f);
+            fx.DissolveBurst(Art.Img("fx_arrow_blast"), center, radius * 1.15f, 0.24f, 9522,
+                Color.white, false, 0.45f, Random.Range(-25f, 25f), 0.03f);
             fx.Ring(p + new Vector2(0, 0.12f), radius * 0.82f, Color.Lerp(tint, Pal.Hex("FFD868"), 0.45f).A(0.85f), 0.22f, 9518);
             fx.Glint(center, radius * 0.92f, Pal.Hex("FFF6D8"), 0.14f, 9526);
             fx.SparkStreaks(center, 5, 0.22f, 3.8f, Pal.Hex("FFE288"), 0.19f, 9524, 6f, Vector2.up, 145f);
         }
 
+        /// <summary>分裂小火雷（MiniBomb）紧凑爆破：与主炮大轰炸拉开轻重层次，干脆爆开一朵小火球与轻烟。</summary>
         void CompactBlast(Vector2 p, float radius)
         {
             var fx = WorldFx.I;
@@ -1451,6 +1474,7 @@ namespace Liangshan
             fx.SparkStreaks(center, 4, 0.24f, 4.0f, Pal.Hex("FFD890"), 0.22f, 9525, 7f, Vector2.up, 140f);
         }
 
+        /// <summary>灼烧外星军阵亡引燃爆燃：纯粹赤橙火浪腾起与火星四散（无碎石）。</summary>
         void FlamePop(Vector2 p, float radius)
         {
             var fx = WorldFx.I;
@@ -1466,7 +1490,7 @@ namespace Liangshan
         void ShowDamage(BattleEvent e, Vector2 p)
         {
             var fx = WorldFx.I;
-            // 直接把真实受击反馈钉在掉血的这名官军身上（连溅射、弹射、贯穿都不会漏掉白闪、形变与受击爆芒！）
+            // 直接把真实受击反馈钉在掉血的这名外星军身上（连溅射、弹射、贯穿都不会漏掉白闪、形变与受击爆芒！）
             float unitScale = 1f;
             float hOff = 0.72f;
             if (e.EnemyId > 0)
@@ -1519,7 +1543,7 @@ namespace Liangshan
             }, 9800, 0.05f);
         }
 
-        /// <summary>宋江起身挥剑：半圆里的人都受伤，剑气只朝人群中心推过去。</summary>
+        /// <summary>村长起身挥剑：半圆里的人都受伤，扩音声波只朝人群中心推过去。</summary>
         void OnLordSkill(BattleEvent e)
         {
             var origin = Layout.LordOrigin.ToV();
@@ -1535,23 +1559,106 @@ namespace Liangshan
             {
                 if (Leader == null) return;
                 float rot, sc;
-                if (k < 0.35f) { float a = Tween.OutCubic(k / 0.35f); rot = 8f * a; sc = 1f + 0.05f * a; }
-                else { float a = (k - 0.35f) / 0.65f; rot = Mathf.Lerp(-10f, 0f, Tween.OutCubic(a)); sc = 1f + Mathf.Lerp(0.10f, 0f, Tween.OutCubic(a)); }
+                if (k < 0.35f) { float a = Tween.OutCubic(k / 0.35f); rot = 10f * a; sc = 1f + 0.06f * a; }
+                else { float a = (k - 0.35f) / 0.65f; rot = Mathf.Lerp(-14f, 0f, Tween.OutCubic(a)); sc = 1f + Mathf.Lerp(0.16f, 0f, Tween.OutCubic(a)); }
                 Leader.localRotation = Quaternion.Euler(0, 0, rot);
                 Leader.localScale = baseScale * sc;
             }, () => { if (Leader != null) { Leader.localRotation = Quaternion.identity; Leader.localScale = baseScale; } });
-            fx.Flash(lp + new Vector2(0, 0.6f), 3.6f, Pal.Gold.A(0.6f), 0.35f);
-            fx.Rise(Art.Img("fx_pillar"), lp + new Vector2(0, -0.3f), 2.6f, 0.6f, Pal.Hex("FFD27A"), 9050, true, 0.3f);
-            fx.Sparks(Art.Img("fx_star"), lp + new Vector2(0, 0.8f), 8, 0.3f, 3f, Pal.Gold, 0.6f, 9700, 3f, true);
+            Color skinCol = e.EnemyId == 1 ? Pal.Hex("6AD4FF") : e.EnemyId == 2 ? Pal.Hex("FF6E3A") : e.EnemyId == 3 ? Pal.Hex("C07CFF") : Pal.Gold;
+            fx.Flash(lp + new Vector2(0, 0.6f), 3.6f, skinCol.A(0.6f), 0.35f);
+            fx.Rise(Art.Img("fx_pillar"), lp + new Vector2(0, -0.3f), 2.6f, 0.6f, skinCol, 9050, true, 0.3f);
+            fx.Sparks(Art.Img("fx_star"), lp + new Vector2(0, 0.8f), 8, 0.3f, 3f, skinCol, 0.6f, 9700, 3f, true);
             fx.SwordWave(origin, aim);
-            fx.ScreenFlash(Pal.Hex("FFE2A0").A(0.16f), 0.26f);
-            fx.Say(lp + new Vector2(0, 2.1f), Defs.LordSkillName, WorldFx.Tx.Skill, Pal.Hex("FFC63A"), 1.15f);
+            fx.ScreenFlash(skinCol.A(0.16f), 0.26f);
+            string title = e.EnemyId > 0 && e.EnemyId < Meta.WeaponSkinCount
+                ? $"{Defs.LordSkillName} · {Meta.WeaponSkins[e.EnemyId].Name}"
+                : Defs.LordSkillName;
+            fx.Say(lp + new Vector2(0, 2.1f), title, WorldFx.Tx.Skill, skinCol, 1.15f);
             Sfx.Play(Snd.LordSlash, 0.92f);
             Sfx.Play(Snd.Wave, 0.45f, 1.05f);
+            Sfx.PlayVoice("vo_songjiang_ult", 0.92f);
             Hud.OnLordSkill();
         }
 
-        /// <summary>天书连斩的后续剑气。按战斗时间等，子弹时间里也和伤害对齐。</summary>
+        /// <summary>村口防线 6 大机关战场演出。</summary>
+        void OnCastleMech(BattleEvent e, Vector2 p)
+        {
+            var fx = WorldFx.I;
+            int mid = e.Slot;
+            if (mid < 0 || mid >= Meta.MechCount) return;
+            var def = Meta.CastleMechs[mid];
+            var col = Pal.Hex(def.TintHex);
+            switch (mid)
+            {
+                case Meta.MechFlag:
+                    Hud.Banner("城防 · 杏黄大旗", $"全村攻速与暴击暴涨 8 秒{(e.Value >= 5 ? " · 大招冷却-3s" : "")}", col, def.Icon, false);
+                    fx.Ring(new Vector2(0, Layout.WallRowY + 0.5f), 8.5f, col, 0.7f);
+                    fx.ScreenFlash(col.A(0.22f), 0.3f);
+                    Sfx.Play(Snd.Drum, 0.88f);
+                    break;
+                case Meta.MechCannon:
+                    Hud.Banner("城防 · 轰天雷炮", $"凌焊神火炮齐射 {6 + e.Value / 2} 轮并引燃外星军", col, def.Icon, false);
+                    fx.ScreenFlash(col.A(0.18f), 0.25f);
+                    Sfx.Play(Snd.Bomb, 0.85f);
+                    break;
+                case Meta.MechTrap:
+                    fx.GroundWave(p, Mathf.Max(2.5f, e.Radius), col, 0.55f, 159, 0.45f);
+                    fx.Ring(p, 4.2f, col, 0.45f);
+                    fx.Say(p + new Vector2(0, 0.8f), "拒马震荡!", WorldFx.Tx.Skill, col, 0.95f);
+                    fx.Shake(0.08f, 0.16f);
+                    Sfx.Play(Snd.WallHit, 0.65f, 0.92f);
+                    break;
+                case Meta.MechShield:
+                    if (e.Radius > 0.5f)
+                    {
+                        Hud.Banner("城防 · 连环铁壁盾", "触发 3 秒无敌并将所受攻击转为防线回血！", col, def.Icon, true);
+                        fx.Ring(new Vector2(0, Layout.WallRowY), 7.5f, col, 0.7f);
+                        Sfx.Play(Snd.Drum, 0.8f);
+                    }
+                    else
+                    {
+                        fx.Ring(p, 1.4f, col, 0.25f);
+                        fx.Say(p + new Vector2(0, 0.5f), "铁壁格挡!", WorldFx.Tx.Skill, col, 0.85f);
+                    }
+                    break;
+                case Meta.MechDrum:
+                    fx.Ring(p, 2.8f, col, 0.4f);
+                    fx.Say(p + new Vector2(0, 0.9f), "守村战鼓 +15%伤!", WorldFx.Tx.Skill, col, 0.92f);
+                    Sfx.Play(Snd.Drum, 0.65f);
+                    break;
+                case Meta.MechHook:
+                    Hud.Banner("城防 · 吸星钩锁阵", "强行聚拢城前外星军并破除护盾！", col, def.Icon, false);
+                    fx.Ring(p, 4.8f, col, 0.55f);
+                    fx.Flash(p, 3.2f, col.A(0.6f), 0.35f);
+                    fx.Shake(0.10f, 0.2f);
+                    Sfx.Play(Snd.Wave, 0.8f, 0.85f);
+                    break;
+            }
+        }
+
+        void OnLordAvatar(BattleEvent e, Vector2 p)
+        {
+            if (e.Slot <= 0 || e.Slot >= Meta.LordSkinCount) return;
+            var fx = WorldFx.I;
+            var d = Meta.LordSkins[e.Slot];
+            var col = Pal.Hex(d.TintHex);
+            string stackDesc = e.Slot == 1
+                ? $"前排冰封！本局全村终伤 +{e.Value * 4}%（{e.Value}/5层）"
+                : e.Slot == 2
+                    ? $"烈焰焚营！本局全村攻速 +{e.Value * 3}%（{e.Value}/5层）"
+                    : $"星宿破阵击退！本局全村终伤 +{e.Value * 5}%（{e.Value}/5层）";
+            Hud.Banner($"{d.Name} · {d.SkillName}", stackDesc, col, d.Portrait, true);
+            fx.GroundWave(p, 6.2f, col, 0.72f, 159, 0.55f);
+            fx.Ring(p, 8.4f, col, 0.75f);
+            fx.Flash(p, 4.6f, col.A(0.62f), 0.42f);
+            fx.ScreenFlash(col.A(0.24f), 0.34f);
+            fx.Shake(0.14f, 0.28f);
+            if (Leader != null)
+                fx.Ring(Leader.position, 3.2f, col, 0.5f);
+            Sfx.Play(e.Slot == 2 ? Snd.Bomb : Snd.Drum, 0.88f, e.Slot == 3 ? 1.12f : 0.96f);
+        }
+
+        /// <summary>天书连斩的后续扩音声波。按战斗时间等，子弹时间里也和伤害对齐。</summary>
         IEnumerator LordFollowUps(Vector2 origin, Vector2 aim, int hits)
         {
             for (int k = 1; k < hits; k++)
@@ -1577,6 +1684,7 @@ namespace Liangshan
             fx.Say(sp + new Vector2(0, 1.25f), def.UltName, WorldFx.Tx.Skill, Pal.Hex("FFC63A"), 1.05f);
             sv.Kick(p, 1.6f);
             HeroSfx.Ult(def.Ult);
+            Hud?.ShowCutIn(e.Hero, def.UltName, "天 罡 大 招");
             switch (def.Ult)
             {
                 case UltKind.Snipe:
@@ -1610,21 +1718,20 @@ namespace Liangshan
             var def = Defs.Hero(e.Hero);
             var sp = e.Slot >= 0 && e.Slot < _slots.Count ? _slots[e.Slot].Slot.Pos.ToV() : e.Pos.ToV();
 
-            // 1) 小迁子顺手拆件：甩出旋转管钳飞向强敌拆松护甲，顺走能量币火花迸射！
+            // 1) 时迁顺手牵羊：凝聚紫金破绽星轮慢弧线飞向场上最强外星军
             if (e.EnemyId == -2)
             {
                 var mp = e.Pos.ToV();
-                fx.Fly(Art.Img("wp_jian"), sp + new Vector2(0, 0.48f), mp + new Vector2(0, 0.58f), 0.72f, 0.52f, 1.05f, () =>
+                fx.SupportOrb(sp + new Vector2(0, 0.48f), mp + new Vector2(0, 0.58f), Pal.Hex("D678FF"), 0.90f, 0.28f, 0.86f, 1.35f, () =>
                 {
-                    fx.Ring(mp + new Vector2(0, 0.45f), 1.35f, Pal.Hex("FF6A48"), 0.42f, 9480);
-                    fx.Shards(Art.Img("fx_shard_steel"), mp + new Vector2(0, 0.5f), 4, 0.44f, 3.8f, Pal.Hex("FFE29A"), 0.36f, 9505, Vector2.up, 110f, 8f);
-                    fx.Sparks(Art.Coin, mp + new Vector2(0, 0.6f), 4, 0.24f, 2.6f, Color.white, 0.55f, 9510, 5f);
-                    fx.Say(mp + new Vector2(0, 1.38f), "拆甲 易伤+25%", WorldFx.Tx.Status, Pal.Hex("FF8A5C"), 1.1f);
-                }, 9650, 0.1f);
+                    fx.Ring(mp + new Vector2(0, 0.45f), 1.55f, Pal.Hex("E28CFF"), 0.50f, 9480);
+                    fx.Burst(Art.Sparkle, mp + new Vector2(0, 0.55f), 1.35f, 0.32f, 9500, Pal.Hex("F2B8FF"), 80f, 0.35f, true);
+                    fx.Say(mp + new Vector2(0, 1.38f), "破绽 易伤+25%", WorldFx.Tx.Status, Pal.Hex("E496FF"), 1.1f);
+                }, 0f, false);
                 return;
             }
 
-            // 2) 吴校长摇扇鼓劲（及辅助合成祝福）：挥动大蒲扇吹送凉风金球，慢速高拱飘向输出乡亲！
+            // 2) 吴校长运筹帷幄（及辅助合成祝福）：凝聚暖金星阵法球，慢速高拱飘向输出队友并在接收瞬间点亮！
             if (e.EnemyId >= 0 && e.EnemyId < _slots.Count)
             {
                 int targetSlot = e.EnemyId;
@@ -1634,7 +1741,6 @@ namespace Liangshan
                 if (e.Slot >= 0 && e.Slot != targetSlot)
                 {
                     if (e.Slot < _slots.Count) _slots[e.Slot].CastSupport(tp);
-                    fx.Burst(Art.Img("ic_fan"), sp + new Vector2(0, 0.62f), 0.72f, 0.36f, 9470, Color.white, -45f, 0.65f);
                     float dist = Vector2.Distance(sp, tp);
                     float travel = Battle.BlessTravel(dist);
                     float arcH = Mathf.Clamp(1.35f + dist * 0.10f, 1.40f, 1.90f);
@@ -1645,7 +1751,7 @@ namespace Liangshan
                         if (targetSlot >= 0 && targetSlot < _slots.Count) _slots[targetSlot].Glow(Pal.Hex("FFC83A"));
                         fx.Blessing(tp + new Vector2(0, -0.4f), Pal.Hex("FFC83A"), 1.1f);
                         fx.Say(tp + new Vector2(0, 1.20f), $"攻速提升 ×{count}次", WorldFx.Tx.Buff, Pal.Hex("FFC83A"), 1.1f);
-                        Sfx.Play(Snd.Merge, 0.42f, 1.32f);
+                        Sfx.Play(Snd.Magic, 0.48f, 1.22f);
                     }, 0f, true);
                 }
                 else
@@ -1656,59 +1762,56 @@ namespace Liangshan
                 return;
             }
 
-            // 3) 所有辅助乡亲自身起手施法动作（按品质分层：R2轻快、R3中阵、R4双层金辉全息大阵）
+            // 3) 所有 6 位辅助英雄自身起手施法动作（蓄力抬手 + 脚下金色/专属色旋转法阵 + 招式名飘字）
             if (e.Slot >= 0 && e.Slot < _slots.Count)
                 _slots[e.Slot].CastSupport(sp + new Vector2(0, 1.5f));
 
-            Color castCol = def.Buff == UltKind.Bless ? Pal.Hex("66E4FF")
-                : def.Buff == UltKind.Rush ? Pal.Hex("FF6AD8")
+            Color castCol = def.Buff == UltKind.Bless ? Pal.Hex("FFD24A")
+                : def.Buff == UltKind.Rush ? Pal.Hex("68C8FF")
                 : def.Buff == UltKind.Mend ? Pal.Hex("6EE888")
                 : def.Buff == UltKind.Forge ? Pal.Hex("FF9E36")
                 : Pal.Hex("FFD854");
 
-            float castScale = def.Rarity >= 4 ? 1.22f : def.Rarity == 3 ? 1.0f : 0.80f;
-            fx.Rune(sp + new Vector2(0, -0.28f), 1.90f * castScale, castCol.A(0.92f), 1.25f, 75f, 158, 0.42f);
-            if (def.Rarity >= 4)
-                fx.Rune(sp + new Vector2(0, -0.28f), Art.Img("fx_sigil"), 1.38f * castScale, Pal.Gold.A(0.88f), 1.25f, -95f, 159, 0.42f, true);
-            fx.GroundWave(sp + new Vector2(0, -0.3f), 1.55f * castScale, castCol, 0.58f, 159, 0.4f);
-            fx.Flash(sp + new Vector2(0, 0.55f), 1.40f * castScale, castCol.A(0.55f), 0.32f);
-            fx.Say(sp + new Vector2(0, 1.28f), def.AtkName, WorldFx.Tx.Skill, castCol, def.Rarity >= 4 ? 0.96f : 0.85f);
+            fx.Rune(sp + new Vector2(0, -0.28f), 1.95f, castCol.A(0.92f), 1.25f, 75f, 158, 0.42f);
+            fx.GroundWave(sp + new Vector2(0, -0.3f), 1.60f, castCol, 0.58f, 159, 0.4f);
+            fx.Flash(sp + new Vector2(0, 0.55f), 1.45f, castCol.A(0.55f), 0.32f);
+            fx.Say(sp + new Vector2(0, 1.28f), def.AtkName, WorldFx.Tx.Skill, castCol, 0.85f);
             HeroSfx.Buff(def);
 
+            // 其余群体辅助同样凝聚显性祝福法球逐一慢速飘向受益队友（或防线），让每一次辅助出手都仪式感拉满！
             int stagger = 0;
             switch (def.Buff)
             {
                 case UltKind.Rush:
-                    // 戴领舞（传说 R4 · 广场舞王）：霓虹粉金动感声波环 + 节拍金球鼓舞全村！
-                    fx.Ring(sp + new Vector2(0, 0.35f), 2.1f, Pal.Hex("FFD84A"), 0.45f, 9475);
                     foreach (var s in _slots)
                         if (s.Slot.Unit != null && s.Slot.Index != e.Slot)
                         {
                             var targetSv = s;
                             var up = targetSv.Slot.Pos.ToV();
                             float dly = stagger++ * 0.08f;
-                            fx.SupportOrb(sp + new Vector2(0, 0.48f), up + new Vector2(0, 0.46f), Pal.Hex("FF74E0"), 1.02f, 0.30f, 0.88f, 1.42f, () =>
+                            fx.SupportOrb(sp + new Vector2(0, 0.48f), up + new Vector2(0, 0.46f), castCol, 0.88f, 0.30f, 0.90f, 1.38f, () =>
                             {
-                                targetSv.Kick(up + new Vector2(0, 1.0f), 1.30f, 0.05f);
-                                targetSv.Glow(Pal.Hex("FFD84A"));
-                                fx.Blessing(up + new Vector2(0, -0.4f), Pal.Hex("FF74E0"), 1.08f);
-                                fx.Say(up + new Vector2(0, 1.05f), "冷却缩短", WorldFx.Tx.Buff, Pal.Hex("FFD84A"));
+                                targetSv.Kick(up + new Vector2(0, 1.0f), 1.25f, 0.05f);
+                                targetSv.Glow(Pal.Hex("5CC4FF"));
+                                fx.Blessing(up + new Vector2(0, -0.4f), Pal.Hex("5CC4FF"), 0.9f);
+                                fx.Say(up + new Vector2(0, 1.05f), "冷却缩短", WorldFx.Tx.Buff, Pal.Hex("6CC4FF"));
                             }, dly, false);
                         }
                     break;
                 case UltKind.Forge:
+                    fx.ScreenFlash(Pal.Hex("FFD27A").A(0.14f), 0.32f);
                     foreach (var s in _slots)
                         if (s.Slot.Unit != null && s.Slot.Unit.Def.Carry)
                         {
                             var targetSv = s;
                             var up = targetSv.Slot.Pos.ToV();
                             float dly = stagger++ * 0.08f;
-                            fx.SupportOrb(sp + new Vector2(0, 0.48f), up + new Vector2(0, 0.46f), castCol, 0.78f, 0.28f, 0.88f, 1.28f, () =>
+                            fx.SupportOrb(sp + new Vector2(0, 0.48f), up + new Vector2(0, 0.46f), castCol, 0.92f, 0.30f, 0.92f, 1.40f, () =>
                             {
-                                targetSv.Kick(up + new Vector2(0, 1.0f), 1.22f, 0.05f);
+                                targetSv.Kick(up + new Vector2(0, 1.0f), 1.28f, 0.05f);
                                 targetSv.Glow(Pal.Hex("FF9E36"));
-                                fx.Blessing(up + new Vector2(0, -0.4f), Pal.Hex("FF9E36"), 0.82f);
-                                fx.Say(up + new Vector2(0, 1.08f), "改装增伤", WorldFx.Tx.Buff, Pal.Hex("FF9A36"));
+                                fx.Blessing(up + new Vector2(0, -0.4f), Pal.Hex("FF9E36"), 0.95f);
+                                fx.Say(up + new Vector2(0, 1.08f), "装备加伤", WorldFx.Tx.Buff, Pal.Hex("FF9A36"));
                             }, dly, true);
                         }
                     break;
@@ -1719,27 +1822,23 @@ namespace Liangshan
                             var targetSv = s;
                             var up = targetSv.Slot.Pos.ToV();
                             float dly = stagger++ * 0.07f;
-                            fx.SupportOrb(sp + new Vector2(0, 0.48f), up + new Vector2(0, 0.46f), castCol, 0.76f, 0.26f, 0.86f, 1.25f, () =>
+                            fx.SupportOrb(sp + new Vector2(0, 0.48f), up + new Vector2(0, 0.46f), castCol, 0.88f, 0.28f, 0.88f, 1.32f, () =>
                             {
-                                targetSv.Kick(up + new Vector2(0, 1.0f), 1.18f, 0.04f);
+                                targetSv.Kick(up + new Vector2(0, 1.0f), 1.20f, 0.04f);
                                 targetSv.Glow(Pal.Hex("FFD24A"));
-                                fx.Blessing(up + new Vector2(0, -0.4f), Pal.Hex("FFD24A"), 0.78f);
+                                fx.Blessing(up + new Vector2(0, -0.4f), Pal.Hex("FFD24A"), 0.85f);
                                 fx.Say(up + new Vector2(0, 1.05f), "攻速+25%", WorldFx.Tx.Buff, Pal.Hex("FFC83A"));
                             }, dly, true);
                         }
                     break;
                 case UltKind.Mend:
-                    // 安神医（传说 R4 · 赤脚神医）：翠玉金辉草本法球落入防线，满墙金绿光潮护佑！
-                    fx.SupportOrb(sp + new Vector2(0, 0.48f), new Vector2(0f, -4.65f), castCol, 1.08f, 0.30f, 0.88f, 1.42f, () =>
+                    // 安神医：翠绿回春法球弧线落入防线中央，化作满墙生机绿波
+                    fx.SupportOrb(sp + new Vector2(0, 0.48f), new Vector2(0f, -4.65f), castCol, 0.96f, 0.30f, 0.88f, 1.35f, () =>
                     {
-                        fx.Ring(new Vector2(0f, -4.55f), 2.8f, Pal.Hex("8FF09A"), 0.58f, 9480);
-                        fx.Ring(new Vector2(0f, -4.55f), 2.1f, Pal.Gold, 0.48f, 9481);
+                        fx.Ring(new Vector2(0f, -4.55f), 2.4f, Pal.Hex("8FF09A"), 0.55f, 9480);
                         foreach (var s in _slots)
                             if (s.Slot.Unit != null)
-                            {
-                                fx.LightPool(s.Slot.Pos.ToV() + new Vector2(0, -0.3f), 1.75f, Pal.Hex("8FF09A").A(0.72f), 0.6f, 159);
-                                fx.Motes(s.Slot.Pos.ToV() + new Vector2(0, -0.25f), 4, 0.55f, Pal.Hex("B8FFA8"), 0.85f);
-                            }
+                                fx.LightPool(s.Slot.Pos.ToV() + new Vector2(0, -0.3f), 1.55f, Pal.Hex("8FF09A").A(0.65f), 0.55f, 159);
                     }, 0f, false);
                     break;
             }
@@ -1839,6 +1938,10 @@ namespace Liangshan
 
         public Vector2 SlotWorld(int i) => B.Slots[i].Pos.ToV();
 
+        /// <summary>
+        /// 敌人立绘高度（世界单位）。只管画面，碰撞间距和命中半径仍按 Def.Size 算。
+        /// 小兵比判定圈略小，后期满屏时人缝能透出石板；精英、首领只微收，保持体型层次。
+        /// </summary>
         internal static float DrawH(Enemy e) => e.Def.Size * (e.Def.IsBoss ? 1.02f : e.Big ? 0.99f : 0.96f);
 
         /// <summary>点中的敌人：身体中心离手指最近、且在身形范围内的那个。飞行的身体悬在影子上方。</summary>
@@ -1849,7 +1952,7 @@ namespace Liangshan
             foreach (var e in B.Enemies)
             {
                 if (e.Dead || e.Pos.Y > Layout.SpawnY - 0.3f) continue;
-                var c = e.Pos.ToV() + new Vector2(0, e.Def.Size * 0.45f + (e.Def.Flying ? 0.75f : 0f));
+                var c = e.Pos.ToV() + new Vector2(0, DrawH(e) * 0.42f + (e.Def.Flying ? 0.75f : 0f));
                 float r = e.Def.Size * 0.55f + 0.3f;
                 float d = (p - c).sqrMagnitude;
                 if (d > r * r || d >= bd) continue;
@@ -1880,7 +1983,7 @@ namespace Liangshan
             {
                 if (_focusRing == null) _focusRing = WorldFx.Spr(_world, Art.Ring, Vector2.zero, 1f, 147, Color.white, "focusRing");
                 _focusRing.gameObject.SetActive(true);
-                float fs = focused.Def.Size * 1.18f * (1f + 0.08f * Mathf.Sin(Time.unscaledTime * 9f));
+                float fs = DrawH(focused) * 1.10f * (1f + 0.08f * Mathf.Sin(Time.unscaledTime * 9f));
                 _focusRing.transform.localPosition = focused.Pos.ToV() + new Vector2(0, -0.02f);
                 _focusRing.transform.localScale = new Vector3(fs, fs * 0.45f, 1f);
                 _focusRing.color = Pal.Hex("FF3B30").A(0.88f);
@@ -1899,7 +2002,7 @@ namespace Liangshan
             }
             if (_mark == null) _mark = WorldFx.Spr(_world, Art.SoftDot, Vector2.zero, 1f, 145, Color.white, "enemyMark");
             _mark.gameObject.SetActive(true);
-            float s = e.Def.Size * 1.25f;
+            float s = DrawH(e) * 1.16f;
             _mark.transform.localPosition = e.Pos.ToV() + new Vector2(0, -0.04f);
             _mark.transform.localScale = new Vector3(s, s * 0.42f, 1f);
             _mark.color = Pal.Hex("FF4A3A").A(0.55f + 0.25f * Mathf.Sin(Time.unscaledTime * 8f));
@@ -1927,6 +2030,7 @@ namespace Liangshan
             if (!can)
             {
                 if (_dragFrom >= 0) CancelDrag();
+                if (_tapMergeSrc >= 0) { _tapMergeSrc = -1; foreach (var s in _slots) s.Highlight(0); }
                 _pressing = false;
                 return;
             }
@@ -1945,6 +2049,7 @@ namespace Liangshan
                 }
                 else
                 {
+                    if (_tapMergeSrc >= 0) { _tapMergeSrc = -1; foreach (var s in _slots) s.Highlight(0); }
                     var en = EnemyAt(p);
                     if (en != null)
                     {
@@ -1978,9 +2083,44 @@ namespace Liangshan
                 Hud.HideMergePreview();
                 if (!wasDrag && Time.unscaledTime - _pressTime < 0.4f)
                 {
+                    if (_tapMergeSrc >= 0 && _tapMergeSrc != from && _tapMergeSrc < B.Slots.Count && B.CanMerge(_tapMergeSrc, from))
+                    {
+                        int src = _tapMergeSrc;
+                        _tapMergeSrc = -1;
+                        foreach (var s in _slots) s.Highlight(0);
+                        B.Drop(src, from);
+                        return;
+                    }
+                    if (_tapMergeSrc == from)
+                    {
+                        _tapMergeSrc = -1;
+                        foreach (var s in _slots) s.Highlight(0);
+                        Hud.SlotInfo(B.Slots[from]);
+                        return;
+                    }
+                    bool hasPartner = false;
+                    for (int k = 0; k < B.Slots.Count; k++)
+                        if (k != from && B.CanMerge(from, k)) { hasPartner = true; break; }
+                    if (hasPartner)
+                    {
+                        _tapMergeSrc = from;
+                        if (Tutorial && MergesDone == 0)
+                        {
+                            for (int k = 0; k < _slots.Count; k++)
+                                _slots[k].Highlight(k == from ? 1 : B.CanMerge(from, k) ? 2 : 0);
+                            Ui.Toast("再点一下另一位发光同名乡亲即可升星！", 200);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        _tapMergeSrc = -1;
+                        foreach (var s in _slots) s.Highlight(0);
+                    }
                     Hud.SlotInfo(B.Slots[from]);
                     return;
                 }
+                _tapMergeSrc = -1;
                 if (to >= 0 && to != from)
                 {
                     bool merge = B.CanMerge(from, to);
@@ -2033,14 +2173,14 @@ namespace Liangshan
             readonly List<SpriteRenderer> _bodies = new List<SpriteRenderer>();
             readonly List<Vector2> _home = new List<Vector2>();
             readonly List<float> _sizes = new List<float>();
-            SpriteRenderer _crown, _stunStar;
+            SpriteRenderer _crown, _stunStar, _star4Aura, _allyBadge;
             Transform _blessSigilWrap;
             SpriteRenderer _blessSigilDeep, _blessSigilAdd;
             RectTransform _buffBar;
             UnityEngine.UI.Text _buffText;
             int _blessShown;
             int _shownId = -1;
-            float _kick, _kickPow = 1f, _kickDir, _cheer, _popUntil, _release, _lastFire = -99f, _lunge, _castPose, _glowT, _moteAt;
+            float _kick, _kickPow = 1f, _kickDir, _cheer, _popUntil, _release, _lastFire = -99f, _lunge, _castPose, _glowT;
             Color _glowCol = Color.white;
             const float GlowDur = 0.55f;
             Vector2 _lungeDir;
@@ -2055,27 +2195,12 @@ namespace Liangshan
             static readonly Color InnerColor = new Color(0.08f, 0.14f, 0.22f, 0f);
             static readonly Color SelColor = Pal.Hex("FFD45A");
 
-            /// <summary>校正个别画布里人物重心偏左/偏右的视觉偏移，让好汉双脚正对石格中心。</summary>
+            /// <summary>校正个别画布里人物重心偏左/偏右的视觉偏移，让乡亲双脚正对石格中心。</summary>
             float HeroXBias(string art)
             {
                 if (_anim != null && _anim.Length > 1 && AnimMeta.Info.TryGetValue(art, out var m))
                     return Mathf.Clamp(0.5f - m.LegCx, -0.06f, 0.06f);
                 return 0f;
-            }
-
-            static string SlotArt(Unit u)
-            {
-                if (u == null) return "b_slot_empty";
-                switch (u.Def.Kind)
-                {
-                    case Role.Fighter: return "b_slot_fighter";
-                    case Role.Archer: return "b_slot_archer";
-                    case Role.Bomber: return "b_slot_bomber";
-                    case Role.Mage: return "b_slot_mage";
-                    case Role.Support: return "b_slot_support";
-                    case Role.Control: return "b_slot_control";
-                    default: return "b_slot";
-                }
             }
 
             public SlotView(BattleView v, Slot s, Transform parent)
@@ -2087,16 +2212,16 @@ namespace Liangshan
                 Root.SetParent(parent, false);
                 Root.localPosition = s.Pos.ToV();
                 bool front = s.Pos.Y > Layout.WallRowY + 0.5f;
-                if (front) WorldFx.Block(Root, Art.GroundShadow, new Vector2(0, -0.52f), new Vector2(1.56f, 0.56f), 140, new Color(0.03f, 0.07f, 0.14f, 0.42f), "shadow");
-                // 石垛几何锚点：b_slot 顶面凹槽中心在纹理 +0.115 高度处；将 frame 下沉到 -0.10，使好汉双脚稳稳踩在凹槽石面正中。
+                if (front) WorldFx.Block(Root, Art.GroundShadow, new Vector2(0, -0.52f), new Vector2(1.52f, 0.54f), 140, new Color(0.02f, 0.05f, 0.09f, 0.5f), "shadow");
+                // 石垛几何锚点：b_slot 顶面蓝色凹槽中心在纹理 +0.115 高度处；将 frame 下沉到 -0.10，使乡亲双脚稳稳踩在凹槽石面正中。
                 _selGlow = WorldFx.Additive(WorldFx.Spr(Root, Art.SoftDot, new Vector2(0, -0.06f), 1f, 149, SelColor.A(0f), "selGlow"));
-                _selGlow.transform.localScale = new Vector3(TileSize.x * 1.62f, TileSize.y * 1.50f, 1f);
-                _frame = WorldFx.Spr(Root, Art.Img("b_slot_empty"), new Vector2(0, -0.10f), 1.46f, 151, FrameColor, "frame");
+                _selGlow.transform.localScale = new Vector3(TileSize.x * 1.55f, TileSize.y * 1.45f, 1f);
+                _frame = WorldFx.Spr(Root, Art.Img("b_slot"), new Vector2(0, -0.10f), 1.38f, 151, FrameColor, "frame");
                 _inner = WorldFx.Block(Root, Art.RoundedSmall, new Vector2(0, 0.05f), TileSize - new Vector2(0.32f, 0.40f), 152, InnerColor, "inner");
-                _glow = WorldFx.Spr(Root, Art.SoftDot, new Vector2(0, 0.04f), 1.36f, 157, new Color(1, 1, 1, 0), "glow");
-                _glow.transform.localScale = new Vector3(1.02f, 0.46f, 1);
+                _glow = WorldFx.Spr(Root, Art.SoftDot, new Vector2(0, 0.04f), 1.3f, 157, new Color(1, 1, 1, 0), "glow");
+                _glow.transform.localScale = new Vector3(0.98f, 0.44f, 1);
                 _ring = WorldFx.Spr(Root, Art.SoftDot, new Vector2(0, 0.02f), 1f, 158, new Color(1, 1, 1, 0), "ring");
-                _ring.transform.localScale = new Vector3(0.88f, 0.36f, 1);
+                _ring.transform.localScale = new Vector3(0.84f, 0.34f, 1);
                 _figs = new GameObject("figs").transform;
                 _figs.SetParent(Root, false);
             }
@@ -2117,46 +2242,60 @@ namespace Liangshan
                 _home.Clear();
                 _sizes.Clear();
                 _crown = null;
-                _frame.sprite = Art.Img(SlotArt(u));
+                _star4Aura = null;
+                _allyBadge = null;
                 if (u == null)
                 {
                     _ring.color = new Color(1, 1, 1, 0);
                     return;
                 }
-                _anim = Art.Frames(u.Def.Art);
-                if (!ArtPack.Ready(u.Def.Art))
+                string s4Art = u.Star >= 4 ? Defs.Star4Art(u.Hero) : null;
+                bool useStar4Art = !string.IsNullOrEmpty(s4Art) && Art.Has(s4Art);
+                if (useStar4Art)
                 {
-                    string art = u.Def.Art;
-                    Art.Late(Root, art, () =>
+                    _anim = new[] { Art.Img(s4Art) };
+                }
+                else
+                {
+                    _anim = Art.Frames(u.Def.Art);
+                    if (!ArtPack.Ready(u.Def.Art))
                     {
-                        if (_shownId != id) return;
-                        _shownId = -1; // 4帧图包到达后重排一次，确保 FrameBox 从静态紧裁图平滑切到帧画布锚点
-                        Sync(false);
-                    });
+                        string art = u.Def.Art;
+                        Art.Late(Root, art, () =>
+                        {
+                            if (_shownId != id) return;
+                            _shownId = -1; // 4帧图包到达后重排一次，确保 FrameBox 从静态紧裁图平滑切到帧画布锚点
+                            Sync(false);
+                        });
+                    }
                 }
                 var sprite = _anim[0];
                 Vector2[] pos;
                 float size;
                 switch (u.Star)
                 {
-                    case 1: pos = new[] { new Vector2(0, 0) }; size = 1.16f; break;
-                    case 2: pos = new[] { new Vector2(-0.24f, 0.02f), new Vector2(0.24f, -0.02f) }; size = 0.96f; break;
-                    case 3: pos = new[] { new Vector2(0, 0.15f), new Vector2(-0.25f, -0.05f), new Vector2(0.25f, -0.07f) }; size = 0.85f; break;
-                    default: pos = new[] { new Vector2(0, 0) }; size = 1.40f; break;
+                    case 1: pos = new[] { new Vector2(0, 0) }; size = 1.02f; break;
+                    case 2: pos = new[] { new Vector2(-0.22f, 0.02f), new Vector2(0.22f, -0.02f) }; size = 0.86f; break;
+                    case 3: pos = new[] { new Vector2(0, 0.13f), new Vector2(-0.23f, -0.05f), new Vector2(0.23f, -0.07f) }; size = 0.76f; break;
+                    default: pos = new[] { new Vector2(0, 0) }; size = useStar4Art ? 1.46f : 1.28f; break;
                 }
                 // 对齐石垛顶面凹槽正中（frame 在 -0.10 时顶面凹槽从 y=-0.22 到 y=+0.34，中心 +0.06；feet=-0.06 让鞋底稳踩在凹槽石心 y=1014，绝不压前沿蓝线）。
                 float feet = -0.06f;
+                if (useStar4Art)
+                {
+                    _star4Aura = WorldFx.Spr(_figs, Art.SoftDot, new Vector2(0f, feet + size * 0.44f), size * 1.45f, 0, Pal.Hex("FFD84A").A(0.45f), "s4aura");
+                }
                 for (int i = 0; i < pos.Length; i++)
                 {
-                    var box = Art.FrameBox(u.Def.Art, size);
+                    var box = useStar4Art ? (Size: size, CenterY: size * 0.49f) : Art.FrameBox(u.Def.Art, size);
                     // AnimMeta.Info 按 ArtCdn 4帧画布测算；若当前回退的是 Resources Tight 静态单图，按原图高计算避免偏北悬浮。
-                    if (_anim.Length <= 1) box = (size, size * 0.5f);
-                    float cx = pos[i].x + HeroXBias(u.Def.Art) * size;
+                    if (!useStar4Art && _anim.Length <= 1) box = (size, size * 0.5f);
+                    float cx = pos[i].x + (useStar4Art ? 0f : HeroXBias(u.Def.Art) * size);
                     var home = new Vector2(cx, feet + pos[i].y + box.CenterY);
                     var sh = WorldFx.Spr(_figs, Art.GroundShadow, new Vector2(pos[i].x, feet + pos[i].y + 0.01f), size * 0.7f, 0, new Color(0.06f, 0.09f, 0.14f, 0.46f), "sh");
                     sh.transform.localScale = new Vector3(size * 0.68f, size * 0.21f, 1);
                     var body = Bend.Use(WorldFx.Spr(_figs, sprite, home, box.Size, 0, null, "fig"));
-                    _bend = Bend.Meta(u.Def.Art);
+                    _bend = useStar4Art ? default : Bend.Meta(u.Def.Art);
                     // 对标《永远的蔚蓝星球》实机：2星双人、3星三人保持同一朝向整齐列队，绝不镜像翻转导致兵器对撞糊成一团。
                     body.flipX = false;
                     _bodies.Add(body);
@@ -2172,14 +2311,14 @@ namespace Liangshan
                 }
                 if (u.Star >= 4)
                 {
-                    _crown = WorldFx.Spr(_figs, Art.Img("ic_crown"), new Vector2(0, feet + size + 0.05f), 0.44f, 0, null, "crown");
+                    _crown = WorldFx.Spr(_figs, Art.Img("ic_crown"), new Vector2(0, feet + size + 0.05f), 0.46f, 0, null, "crown");
                 }
-                var c = u.Star > 1 ? Pal.Star[u.Star - 1]
-                    : u.Def.Rarity >= 4 ? Pal.Hex("FFC638")
-                    : u.Def.Rarity == 3 ? Pal.Hex("AC62FF")
-                    : Pal.Star[0];
-                float ringA = u.Star > 1 ? 0.52f : u.Def.Rarity >= 4 ? 0.44f : u.Def.Rarity == 3 ? 0.28f : 0f;
-                _ring.color = c.A(ringA);
+                if (u.IsAlly)
+                {
+                    _allyBadge = WorldFx.Spr(_figs, Art.Img("ic_flag"), new Vector2(0.42f, feet + 0.24f), 0.38f, 0, Color.white, "ally");
+                }
+                var c = u.IsAlly ? Pal.Hex("3EE68A") : Pal.Star[u.Star - 1];
+                _ring.color = c.A(u.Star == 1 && !u.IsAlly ? 0.0f : 0.62f);
                 ApplyOrder(false);
             }
 
@@ -2191,7 +2330,7 @@ namespace Liangshan
                 {
                     var sr = c.GetComponent<SpriteRenderer>();
                     float y = c.localPosition.y;
-                    sr.sortingOrder = baseOrder + (c.name == "sh" ? 0 : 5) + Mathf.RoundToInt(-y * 20f) + (c.name == "crown" ? 40 : 0);
+                    sr.sortingOrder = baseOrder + (c.name == "sh" ? 0 : c.name == "s4aura" ? 2 : 5) + Mathf.RoundToInt(-y * 20f) + (c.name == "crown" || c.name == "ally" ? 40 : 0);
                     n++;
                 }
             }
@@ -2250,7 +2389,7 @@ namespace Liangshan
                     _stunStar = null;
                 }
                 bool canMergeIdle = u != null && _hl == 0 && !Dragging && _v._dragFrom < 0 && _v.B.HasMergePartner(Slot.Index);
-                // 只用脚下一团柔光提示状态：满蓄力金色急闪、被吴用祝福翠青呼吸、打造神兵全军暖橙火光、4星金环、百搭冰青、可合成柔黄
+                // 只用脚下一团柔光提示状态：满蓄力金色急闪、被吴校长祝福翠青呼吸、打造装备全村暖橙火光、4星金环、百搭冰青、可合成柔黄
                 float glowA = 0;
                 Color glowC = Color.white;
                 if (u != null && u.Burst) { glowA = 0.55f + 0.25f * Mathf.Sin(Time.unscaledTime * 10f); glowC = Pal.Gold; }
@@ -2259,15 +2398,8 @@ namespace Liangshan
                 else if (u != null && u.Star >= 4) { glowA = 0.42f + 0.14f * Mathf.Sin(t * 3.5f); glowC = Pal.Gold; }
                 else if (u != null && u.Wild && !Dragging) { glowA = 0.40f + 0.14f * Mathf.Sin(Time.unscaledTime * 5f + _phase); glowC = Pal.Hex("6FE8F0"); }
                 else if (canMergeIdle) { glowA = 0.34f + 0.14f * Mathf.Sin(Time.unscaledTime * 4.2f + _phase); glowC = Pal.Hex("FFD84D"); }
-                else if (u != null && u.Def.Rarity >= 4) { glowA = 0.26f + 0.10f * Mathf.Sin(t * 3.8f); glowC = Pal.Hex("FFB830"); }
-                else if (u != null && u.Def.Rarity == 3) { glowA = 0.16f + 0.06f * Mathf.Sin(t * 3.2f); glowC = Pal.Hex("A85CFF"); }
                 if (_hl >= 2) { glowA = _hl == 3 ? 0.95f : 0.55f + 0.3f * Mathf.Sin(Time.unscaledTime * 8f); glowC = Pal.Hex("7CFF6A"); }
                 _glow.color = glowC.A(glowA);
-                if (u != null && u.Def.Rarity >= 4 && !Dragging && Time.time >= _moteAt && WorldFx.I != null)
-                {
-                    _moteAt = Time.time + Random.Range(2.0f, 3.0f);
-                    WorldFx.I.Motes((Vector2)Root.localPosition + new Vector2(0, -0.18f), 2, 0.42f, Pal.Gold, 0.95f, 9260);
-                }
                 int bless = u != null && u.BlessWait <= 0 ? u.BlessN : 0;
                 if (bless > 0)
                 {
@@ -2314,6 +2446,7 @@ namespace Liangshan
             void EnsureBlessFx()
             {
                 if (_blessSigilWrap != null) return;
+                // 紧贴石垛内圈的克制金色星阵（不超出格子边界）
                 _blessSigilWrap = new GameObject("sigilWrap").transform;
                 _blessSigilWrap.SetParent(Root, false);
                 _blessSigilWrap.localPosition = new Vector3(0f, 0.03f, 0f);
@@ -2388,7 +2521,7 @@ namespace Liangshan
         {
             readonly Enemy _e;
             readonly Transform _root;
-            readonly SpriteRenderer _body, _shadow, _targetRing, _aura;
+            readonly SpriteRenderer _body, _shadow, _aura;
             readonly SpriteRenderer _barBg, _bar;
             readonly Transform _barRoot;
             SpriteRenderer _stun, _tag, _shield;
@@ -2488,11 +2621,8 @@ namespace Liangshan
                 _h = DrawH(e);
                 _root = new GameObject(e.Def.Name).transform;
                 _root.SetParent(parent, false);
-                _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 0, new Color(0.04f, 0.06f, 0.12f, 0.42f), "shadow");
-                _shadow.transform.localScale = new Vector3(_h * 0.68f, _h * 0.22f, 1);
-                bool eliteRing = e.Def.IsBoss || e.Big;
-                float ringSpan = Mathf.Clamp(_h * (eliteRing ? 1.02f : 0.86f), 0.70f, 1.92f);
-                _targetRing = WorldFx.Spr(_root, Art.Img(eliteRing ? "en_ring_elite" : "en_ring"), new Vector2(0, -0.01f), ringSpan, 119, Color.white.A(0.86f), "targetRing");
+                _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 0, new Color(0.03f, 0.05f, 0.09f, 0.54f), "shadow");
+                _shadow.transform.localScale = new Vector3(_h * 0.72f, _h * 0.24f, 1);
                 if (e.Def.Kind == EnemyKind.Porter || e.Big)
                 {
                     var c = e.Def.Kind == EnemyKind.Porter ? Pal.Gold : e.Def.IsBoss ? Pal.Red : Pal.Purple;
@@ -2568,8 +2698,7 @@ namespace Liangshan
                 if (sliding && !e.Def.Flying && Random.value < Time.deltaTime * 14f)
                     WorldFx.I.Dust(p + new Vector2(Random.Range(-0.12f, 0.12f), -0.02f), _h * 0.42f, DustCol.A(0.45f), 0.35f, 95);
                 int order = WorldFx.Order(p.y);
-                _shadow.sortingOrder = 118;
-                if (_targetRing) _targetRing.sortingOrder = 119;
+                _shadow.sortingOrder = 120;
                 if (_aura) { _aura.sortingOrder = 121; _aura.color = _aura.color.A(0.35f + 0.2f * Mathf.Sin(Time.time * 5f)); }
                 _body.sortingOrder = order;
                 if (_tag) { _tag.sortingOrder = order + 2; _tag.transform.localPosition = new Vector2(0, _h + 0.3f + Mathf.Sin(Time.time * 5f) * 0.06f); }
@@ -2897,7 +3026,7 @@ namespace Liangshan
             MeleeStyle _style;
             int _cut;
             float _side;
-            SpriteRenderer _ghostA, _ghostB, _lance, _vortex;
+            SpriteRenderer _ghostA, _ghostB, _vortex;
             float _shellSize;
 
             enum MeleeStyle { Blade, Axe, Spear, Fist }
@@ -2910,13 +3039,13 @@ namespace Liangshan
                 _b = b;
                 _root = new GameObject("shot").transform;
                 _root.SetParent(parent, false);
+                // 巨箭/升星放大只作用于弹体与拖尾自身尺寸（上限约 1.52x，面积约 2.3x），严禁缩放位于世界原点的 _root，否则子物体局部坐标会被乘上 Scale 导致轨迹外扩乱飞！
                 _sc = s.Scale > 1f ? Mathf.Min(1.52f, 1f + (s.Scale - 1f) * 0.52f) : 1f;
                 var hd = Defs.Hero(s.Hero);
-                // 近战：兵器从好汉手上一路挥到敌人身上，刀边走边抡、斧打着旋、枪直捅、拳带风。法师的“石头”是法术从天上砸下来。
+                // 近战：兵器从乡亲手上一路挥到敌人身上，刀边走边抡、斧打着旋、枪直捅、拳带风。法师的“石头”是法术从天上砸下来。
                 _melee = !s.Ult && (s.Kind == ShotKind.Punch || s.Kind == ShotKind.Spear);
                 _drop = s.Kind == ShotKind.Stone && hd.Kind == Sim.Role.Mage;
-                _weapon = !_melee && !_drop && hd.Proj != null && s.Kind == hd.Shot
-                    && s.Kind != ShotKind.Slam && s.Kind != ShotKind.Bomb && s.Kind != ShotKind.Fireball && s.Kind != ShotKind.Lasso;
+                _weapon = !_melee && !_drop && hd.Proj != null && s.Kind == hd.Shot && s.Kind != ShotKind.Slam;
                 if (_melee)
                 {
                     BuildMelee(hd);
@@ -2946,51 +3075,36 @@ namespace Liangshan
                     if (s.Kind == ShotKind.Arrow)
                     {
                         bool piercing = s.Pierce > 0 || s.Ult;
-                        if (s.Hero == HeroId.XieZhen)
+                        if (hd.Rarity >= 3)
                         {
-                            // 二狗子（稀有 R2 · 弹弓钢珠）：圆润钛钢珠拉出清脆银蓝气线，绝不套长枪激波壳！
-                            AddTrail(0.12f, len * 0.62f, Pal.Hex("B8ECFF"), true, _sr.transform);
-                        }
-                        else if (s.Hero == HeroId.XieBao)
-                        {
-                            // 王大壮（稀有 R2 · 魔鬼辣叉）：裹挟赤红特辣破风气锥与红油拖尾！
-                            _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_chili_cone"), new Vector2(0f, 0.10f),
-                                piercing ? 1.12f : 0.96f, 9204, Color.white.A(0.84f), "cone");
-                            AddTrail(0.13f, len * 0.24f, Pal.Hex("FF4222").A(0.68f), false, _sr.transform);
-                        }
-                        else if (s.Hero == HeroId.YanQing)
-                        {
-                            // 小燕子（传说 R4 · 三联电磁钉枪）：FxUber 双翼超音速破空激波套 + 双色等离子光尾！
-                            _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_bolt_wing_lut"), new Vector2(0f, -0.06f), 1.02f, 9204, Color.white, "wing");
+                            _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_bolt_wing_lut"), new Vector2(0f, -0.06f),
+                                hd.Rarity >= 4 ? 1.0f : 0.84f, 9204, Color.white, "wing");
                             _aura.sharedMaterial = WorldFx.UberMat(true);
-                            WorldFx.SetUber(_aura, Pal.Hex("5CF4FF").A(0.92f), Color.white, 0.08f, 0.035f, 1f, 0f, new Vector4(0.35f, -2.6f, -0.35f, -1.8f), new Vector2(1.4f, 1.6f), 1.9f);
-                            Wisp(_sr.transform, 0.18f, len * 0.24f, Pal.Hex("FFD84A"), true, 0.88f);
+                            WorldFx.SetUber(_aura, tc.A(hd.Rarity >= 4 ? 0.92f : 0.76f), Color.white,
+                                0.08f, 0.035f, 1f, 0f, new Vector4(0.35f, -2.6f, -0.35f, -1.8f), new Vector2(1.4f, 1.6f), 1.9f);
+                            Wisp(_sr.transform, 0.16f, len * 0.16f, tc, true, 0.7f);
+                            if (hd.Rarity >= 4) Wisp(_sr.transform, 0.1f, len * 0.08f, Pal.Hex("FFE48A"), true, 0.9f);
                         }
                         else
                         {
-                            // 华木匠（史诗 R3 · 高压气动射钉枪）：FxUber 紫青超音速燕翼激波套 + 气旋丝！
-                            _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_bolt_wing_lut"), new Vector2(0f, -0.06f), 0.86f, 9204, Color.white, "wing");
-                            _aura.sharedMaterial = WorldFx.UberMat(true);
-                            WorldFx.SetUber(_aura, Pal.Hex("B46CFF").A(0.80f), Color.white, 0.08f, 0.035f, 1f, 0f, new Vector4(0.35f, -2.6f, -0.35f, -1.8f), new Vector2(1.4f, 1.6f), 1.9f);
-                            Wisp(_sr.transform, 0.15f, len * 0.20f, Pal.Hex("B46CFF"), false, 0.78f);
+                            Wisp(_sr.transform, 0.12f, len * 0.1f, tc, false, 0.55f);
+                            if (piercing) _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_arrow_cone"), new Vector2(0f, 0.12f), 0.78f, 9204, tc.A(0.6f), "cone");
                         }
+                    }
+                    else if (s.Kind == ShotKind.Bomb || s.Kind == ShotKind.Fireball)
+                    {
+                        var hot = Color.Lerp(tc, Pal.Hex("FFE27A"), 0.4f);
+                        _fuse = WorldFx.Additive(WorldFx.Spr(_sr.transform, Art.SoftDot, Vector2.zero, 1.5f, 9203, tc.A(0.55f), "heat"));
+                        AddTrail(0.18f, len * 0.4f, hot.A(0.7f));
                     }
                     else
                     {
-                        if (s.Hero == HeroId.SunErniang)
+                        if (_spin && hd.Physical)
                         {
-                            Wisp(_sr.transform, 0.22f, len * 0.65f, Pal.Hex("FF4824"), false, 0.80f);
+                            _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_spin_vortex"), Vector2.zero, 1.48f, 9204, Color.white.A(0.92f), "vortex");
+                            Wisp(_sr.transform, 0.2f, len * 0.5f, s.Crit ? Pal.Hex("FFC24A") : Pal.Hex("1A9BE8"), false, 0.75f);
                         }
-                        else if (s.Hero == HeroId.ZhuWu)
-                        {
-                            _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_spin_vortex"), Vector2.zero, 1.38f, 9204, Color.white.A(0.88f), "vortex");
-                            Wisp(_sr.transform, 0.20f, len * 0.58f, Pal.Hex("66B8FF"), true, 0.82f);
-                        }
-                        else if (_spin && hd.Physical)
-                        {
-                            Wisp(_sr.transform, 0.18f, len * 0.48f, Pal.Hex("5AD8FF"), false, 0.68f);
-                        }
-                        else AddTrail(0.14f, len * 0.28f, s.Crit ? Pal.Hex("FFE29A") : tc.A(0.68f), false);
+                        else AddTrail(0.14f, len * 0.28f, s.Crit ? Pal.Hex("FFE29A") : Pal.Hex("18B8F0").A(0.62f), false);
                     }
                     Tick();
                     return;
@@ -2999,19 +3113,19 @@ namespace Liangshan
                 {
                     case ShotKind.Arrow:
                     {
-                        // 传说超距狙击大招（小燕子 fx_goldarrow 电磁超导重狙枪芒）
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 125, new Color(0.02f, 0.05f, 0.1f, 0.38f), "shadow");
-                        float arrSz = (s.Ult ? 1.88f : s.Crit ? 1.26f : 1.12f) * _sc;
+                        bool piercing = s.Pierce > 0 || s.Ult;
+                        float arrSz = (s.Ult ? 1.38f : s.Crit ? 1.24f : piercing ? 1.18f : 1.14f) * _sc;
                         _sr = WorldFx.Spr(_root, Art.Img(s.Ult ? "fx_goldarrow" : "fx_arrow"), Vector2.zero, arrSz, 9205);
-                        _aura = WorldFx.Spr(_sr.transform, Art.Img(s.Ult ? "fx_gold_cone" : "fx_purple_cone"), new Vector2(0f, 0.10f),
-                            s.Ult ? 1.45f : 1.12f, 9204, Color.white.A(s.Ult ? 0.98f : 0.86f), "cone");
-                        if (s.Ult) Wisp(_sr.transform, 0.24f, 0.72f * _sc, Pal.Hex("64F4FF"), true, 0.92f);
+                        Color coneCol = s.Ult ? Pal.Hex("FFD84A") : Color.white;
+                        _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_arrow_cone"), new Vector2(0f, 0.12f),
+                            s.Ult ? 1.08f : piercing ? 0.92f : 0.76f, 9204, coneCol.A(s.Ult ? 0.92f : piercing ? 0.85f : 0.70f), "cone");
+                        if (piercing) Wisp(_sr.transform, 0.14f, (s.Ult ? 0.24f : 0.18f) * _sc, s.Ult ? Pal.Hex("FFE26A") : Pal.Hex("62EEFF"), true, 0.68f);
                         break;
                     }
                     case ShotKind.Beam:
                     {
-                        bool water = s.Hero == HeroId.ShanTinggui;
-                        var c = Pal.Hex(Defs.Hero(s.Hero).Tint ?? (water ? "6FC8FF" : "FF8A2A"));
+                        var c = Pal.Hex(Defs.Hero(s.Hero).Tint ?? "FF8A2A");
                         var beamSpr = Art.Img("fx_beam_lut");
                         _aura = WorldFx.Spr(_root, beamSpr, Vector2.zero, 1f, 9199, Color.white, "beamUnder");
                         _aura.sharedMaterial = WorldFx.UberMat(false);
@@ -3025,21 +3139,15 @@ namespace Liangshan
                     case ShotKind.Bomb:
                     case ShotKind.MiniBomb:
                     {
-                        float size = (s.Kind == ShotKind.MiniBomb ? 0.34f : 0.56f * (hd != null ? hd.ProjSize : 1f)) * _sc;
-                        string bombArt = s.Kind == ShotKind.MiniBomb ? "ic_bomb" : (hd?.Proj ?? "ic_bomb");
+                        float size = (s.Kind == ShotKind.MiniBomb ? 0.30f : 0.44f) * _sc;
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, size, 130, new Color(0.02f, 0.05f, 0.1f, 0.45f));
-                        _sr = WorldFx.Spr(_root, Art.Img(bombArt), Vector2.zero, size, 9200);
-                        _fuse = WorldFx.Additive(WorldFx.Spr(_sr.transform, Art.Sparkle, new Vector2(0.05f, 0.42f), 0.72f, 9201, Fire.A(0.95f), "fuse"));
-                        Color trCol = s.Hero == HeroId.LingZhen ? Pal.Hex("B86CFF").A(0.55f)
-                            : s.Hero == HeroId.WeiDingguo ? Pal.Hex("FF6422").A(0.62f)
-                            : Pal.Hex("FF4E38").A(0.50f);
-                        AddTrail(0.16f, size * 0.30f, trCol, s.Hero != HeroId.KongLiang);
+                        _sr = WorldFx.Spr(_root, Art.Img("ic_bomb"), Vector2.zero, size, 9200);
+                        _fuse = WorldFx.Additive(WorldFx.Spr(_sr.transform, Art.Sparkle, new Vector2(0.2f, 0.45f), 0.75f, 9201, Fire.A(0.95f), "fuse"));
+                        AddTrail(0.14f, size * 0.24f, new Color(0.75f, 0.72f, 0.68f, 0.42f), false);
                         break;
                     }
                     case ShotKind.Bolt:
-                        // 外星远程兵（等离子枪手 / 重型光炮长 / 诺亚登陆舰）：发射紫青霓虹外星等离子光弹，彻底告别木箭！
-                        _sr = WorldFx.Spr(_root, Art.Img("wp_plasma_bolt"), Vector2.zero, 0.56f * _sc, 9200);
-                        AddTrail(0.14f, 0.24f * _sc, Pal.Hex("D058FF"), true);
+                        _sr = WorldFx.Spr(_root, Art.Img("ic_arrow"), Vector2.zero, 0.46f * _sc, 9200, Pal.Hex("FFD8CC"));
                         break;
                     case ShotKind.Punch:
                         _sr = WorldFx.Spr(_root, Art.Img("wp_ironfist"), Vector2.zero, (s.Ult ? 1.05f : 0.74f) * _sc, 9200);
@@ -3047,51 +3155,32 @@ namespace Liangshan
                         break;
                     case ShotKind.Slam:
                     {
+                        // 关大爷青龙偃月刀 / 鲁大力水磨禅杖：高抛旋转劈砸 + 周身环绕浓郁深海冰青破风旋涡（标准Alpha混合，亮石板上极度醒目）！
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 125, new Color(0.02f, 0.05f, 0.1f, 0.45f), "shadow");
                         string wArt = hd.Proj ?? "wp_broadsword";
-                        float wSz = (s.Ult ? 1.82f : (hd.Rarity >= 4 ? 1.62f : 1.46f)) * _sc;
+                        float wSz = (s.Ult ? 1.78f : 1.54f) * hd.ProjSize / 1.2f * _sc;
+                        var slamTint = Pal.Hex(hd.Tint ?? "1A9BE8");
                         _sr = WorldFx.Spr(_root, Art.Img(wArt), Vector2.zero, wSz, 9208);
-                        bool fireBlade = s.Hero == HeroId.GuanSheng;
-                        bool lionStaff = s.Hero == HeroId.LuJunyi;
-                        string vtxArt = (fireBlade || lionStaff) ? "fx_fire_vortex" : "fx_spin_vortex";
-                        Color vtxCol = lionStaff ? Pal.Hex("FFE668").A(0.95f) : fireBlade ? Color.white.A(0.95f) : Pal.Hex("C88CFF").A(0.88f);
-                        Color wispCol = lionStaff ? Pal.Hex("FFD448") : fireBlade ? Pal.Hex("FF5E14") : Pal.Hex("9E6BFF");
-                        _aura = WorldFx.Spr(_sr.transform, Art.Img(vtxArt), Vector2.zero, hd.Rarity >= 4 ? 1.50f : 1.32f, 9207, vtxCol, "vortex");
-                        _ghostA = WorldFx.Spr(_root, Art.Img(wArt), Vector2.zero, wSz, 9206, Color.white.A(0.28f), "ghost");
-                        Wisp(_sr.transform, 0.22f, (hd.Rarity >= 4 ? 0.68f : 0.52f) * _sc, wispCol, hd.Rarity >= 4, 0.85f);
+                        _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_spin_vortex"), Vector2.zero, 1.42f, 9207, Color.Lerp(Color.white, slamTint, 0.35f).A(0.92f), "vortex");
+                        _ghostA = WorldFx.Spr(_root, Art.Img(wArt), Vector2.zero, wSz, 9206, slamTint.A(0.3f), "ghost");
+                        Wisp(_sr.transform, 0.22f, 0.62f * _sc, slamTint, false, 0.75f);
+                        if (hd.Rarity >= 4) Wisp(_sr.transform, 0.14f, 0.36f * _sc, Color.Lerp(slamTint, Color.white, 0.5f), true, 0.8f);
                         break;
                     }
                     case ShotKind.Stone:
-                    {
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 125, new Color(0.02f, 0.05f, 0.1f, 0.40f), "shadow");
-                        bool mahjong = s.Hero == HeroId.ZhangQing;
-                        string stArt = mahjong ? "fx_rock0" : ("fx_rock" + Random.Range(1, 3));
-                        _sr = WorldFx.Spr(_root, Art.Img(stArt), Vector2.zero, (mahjong ? 0.56f : (s.Ult ? 0.64f : 0.50f)) * _sc, 9200);
-                        AddTrail(mahjong ? 0.15f : 0.10f, (mahjong ? 0.22f : (s.Ult ? 0.16f : 0.11f)) * _sc,
-                            mahjong ? Pal.Hex("38E898") : Pal.Hex("E4DFD4").A(0.48f), mahjong);
+                        _sr = WorldFx.Spr(_root, Art.Img("fx_rock" + Random.Range(0, 3)), Vector2.zero, (s.Ult ? 0.60f : 0.46f) * _sc, 9200);
+                        AddTrail(0.10f, (s.Ult ? 0.16f : 0.11f) * _sc, Pal.Hex("E4DFD4").A(0.48f), false);
                         break;
-                    }
                     case ShotKind.Spear:
                         _sr = WorldFx.Spr(_root, Art.Img("ic_sword"), Vector2.zero, 0.95f * _sc, 9200, Pal.Hex("E8F2FF"));
                         AddTrail(0.12f, 0.22f * _sc, Pal.Hex("CFE8FF"));
                         break;
                     case ShotKind.Wind:
-                    {
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 125, new Color(0.02f, 0.05f, 0.1f, 0.28f), "shadow");
-                        if (s.Hero == HeroId.FanRui)
-                        {
-                            float fSz = (s.Ult ? 1.85f : 1.15f) * _sc;
-                            _sr = WorldFx.Spr(_root, Art.Img("fx_spin_vortex"), Vector2.zero, fSz, 9202, Color.white.A(0.95f));
-                            _aura = WorldFx.Additive(WorldFx.Spr(_sr.transform, Art.Img("fx_wave"), Vector2.zero, 0.95f, 9203, Pal.Hex("FFE066").A(0.82f), "core"));
-                            Wisp(_sr.transform, 0.22f, (s.Ult ? 0.85f : 0.52f) * _sc, Pal.Hex("5EE8FF"), true, 0.88f);
-                        }
-                        else
-                        {
-                            _sr = WorldFx.Additive(WorldFx.Spr(_root, Art.Img("fx_wave"), Vector2.zero, (s.Ult ? 1.5f : 0.78f) * _sc, 9200, Pal.Hex("9FF5D8").A(0.88f)));
-                            AddTrail(0.16f, (s.Ult ? 0.52f : 0.28f) * _sc, Pal.Hex("B8FFE6"));
-                        }
+                        _sr = WorldFx.Additive(WorldFx.Spr(_root, Art.Img("fx_wave"), Vector2.zero, (s.Ult ? 1.5f : 0.78f) * _sc, 9200, Pal.Hex("9FF5D8").A(0.88f)));
+                        AddTrail(0.16f, (s.Ult ? 0.52f : 0.28f) * _sc, Pal.Hex("B8FFE6"));
                         break;
-                    }
                     case ShotKind.Hammer:
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 125, new Color(0.02f, 0.05f, 0.1f, 0.42f), "shadow");
                         _sr = WorldFx.Spr(_root, Art.Img("fx_rock1"), Vector2.zero, 0.68f * _sc, 9200, Pal.Hex("8C8C96"));
@@ -3099,7 +3188,7 @@ namespace Liangshan
                         break;
                     case ShotKind.Boulder:
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 125, new Color(0.02f, 0.05f, 0.1f, 0.42f), "shadow");
-                        _sr = WorldFx.Spr(_root, Art.Img("fx_rock" + Random.Range(1, 4)), Vector2.zero, 0.78f * _sc, 9200, Pal.Hex("B09A80"));
+                        _sr = WorldFx.Spr(_root, Art.Img("fx_rock" + Random.Range(0, 3)), Vector2.zero, 0.78f * _sc, 9200, Pal.Hex("B09A80"));
                         AddTrail(0.16f, 0.25f * _sc, Pal.Hex("D8C8B0"), false);
                         break;
                     case ShotKind.Ball:
@@ -3109,27 +3198,17 @@ namespace Liangshan
                         break;
                     case ShotKind.Fireball:
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 125, new Color(0.02f, 0.05f, 0.1f, 0.42f), "shadow");
-                        if (s.Hero == HeroId.QinMing)
-                        {
-                            float fwSz = (s.Ult ? 1.28f : 0.88f) * _sc;
-                            _sr = WorldFx.Spr(_root, Art.Img("wp_firework"), Vector2.zero, fwSz, 9205);
-                            _fuse = WorldFx.Additive(WorldFx.Spr(_sr.transform, Art.SoftDot, new Vector2(0f, -0.32f), 1.35f, 9204, Pal.Hex("FF9E24").A(0.88f), "exhaust"));
-                            AddTrail(s.Ult ? 0.30f : 0.22f, (s.Ult ? 0.52f : 0.34f) * _sc, Pal.Hex("FFD24A"));
-                        }
-                        else
-                        {
-                            _sr = WorldFx.Additive(WorldFx.Spr(_root, Art.Img("fx_fireball"), Vector2.zero, (s.Ult ? 1.38f : 0.84f) * _sc, 9200));
-                            AddTrail(s.Ult ? 0.3f : 0.2f, (s.Ult ? 0.6f : 0.36f) * _sc, Fire);
-                        }
+                        _sr = WorldFx.Additive(WorldFx.Spr(_root, Art.Img("fx_fireball"), Vector2.zero, (s.Ult ? 1.38f : 0.84f) * _sc, 9200));
+                        AddTrail(s.Ult ? 0.3f : 0.2f, (s.Ult ? 0.6f : 0.36f) * _sc, Fire);
                         break;
                     case ShotKind.Lasso:
                         _shadow = WorldFx.Spr(_root, Art.GroundShadow, Vector2.zero, 1, 125, new Color(0.02f, 0.05f, 0.1f, 0.32f), "shadow");
-                        _sr = WorldFx.Spr(_root, Art.Img("wp_lasso"), Vector2.zero, (s.Ult ? 1.02f : 0.82f) * _sc, 9202);
-                        _lance = WorldFx.Additive(WorldFx.Spr(_root, Art.Beam, Vector2.zero, 1f, 9200, Pal.Hex("FF4E3A").A(0.82f), "tether"));
-                        AddTrail(0.20f, 0.18f * _sc, Pal.Hex("FFD84A"));
+                        _sr = WorldFx.Spr(_root, Art.Img("wp_lasso"), Vector2.zero, (s.Ult ? 0.96f : 0.78f) * _sc, 9200);
+                        AddTrail(0.18f, 0.14f * _sc, Pal.Hex("E8483A"));
                         break;
                     case ShotKind.Qi:
                     {
+                        // 近战乡亲专属破空钢刃「刀气」：凝练弯月寒锋（绝不复用主公大招专属皇冠瀑布扩音声波贴图！）
                         var qc = Pal.Hex(hd.Tint ?? "8CE0FF");
                         _sr = WorldFx.Additive(WorldFx.Spr(_root, Art.Crescent, Vector2.zero, 1.05f * _sc, 9200, Color.Lerp(qc, Color.white, 0.25f).A(0.92f), "bladeQi"));
                         _fuse = WorldFx.Additive(WorldFx.Spr(_root, Art.Crescent, Vector2.zero, 0.82f * _sc, 9201, Color.white.A(0.95f), "bladeEdge"));
@@ -3141,13 +3220,14 @@ namespace Liangshan
                         break;
                 }
                 var tint = Defs.Hero(s.Hero).Tint;
-                if (tint != null && _sr && ((s.Kind == ShotKind.Wind && s.Hero != HeroId.FanRui) || s.Kind == ShotKind.Spear))
+                if (tint != null && _sr && (s.Kind == ShotKind.Wind || s.Kind == ShotKind.Stone || s.Kind == ShotKind.Spear))
                     _sr.color = Pal.Hex(tint).A(_sr.color.a);
                 Tick();
             }
 
             static Material _plainMat;
 
+            /// <summary>Unity 单个 GameObject 上最多只能挂载 1 个 TrailRenderer；已有拖尾时自动在子节点上挂第二条主副拖尾。</summary>
             GameObject TrailHost(Transform host)
             {
                 var t = host != null ? host : _sr != null ? _sr.transform : _root;
@@ -3215,10 +3295,11 @@ namespace Liangshan
                     _root.gameObject.SetActive(true);
                     if (_sr) _sr.enabled = true;
                     if (_shadow) _shadow.enabled = true;
-                    if (s.Kind == ShotKind.Lightning && WorldFx.I != null)
+                    if (s.Kind == ShotKind.Lightning)
                     {
                         if (!s.Ult && s.PiercedCount >= 1)
                         {
+                            // 雷链在敌群之间逐跳弹射：随连锁强化自动升阶电弧粗度与色温（冰蓝细电 -> 亮青狂雷 -> 紫金超导双芯雷链）！
                             var hd = Defs.Hero(s.Hero);
                             float cond = _b != null ? _b.Stat(s.Hero, Eff.Conduct) : 0f;
                             int maxChain = _b != null ? _b.ChainOf(s.Hero) : hd.Chain;
@@ -3233,14 +3314,7 @@ namespace Liangshan
                                 outer, core, w, Mathf.Max(0.26f, s.Dur * 1.9f));
                         }
                     }
-                    if (s.Kind == ShotKind.Arrow && s.Ult && s.Hero == HeroId.YanQing && WorldFx.I != null)
-                    {
-                        var from = s.From.ToV() + new Vector2(0, 0.45f);
-                        var toV = s.To.ToV() + new Vector2(0, 0.45f);
-                        WorldFx.I.Streak(from, toV, Pal.Hex("64F4FF").A(0.85f), 0.28f, s.Dur + 0.12f, 9195);
-                        WorldFx.I.Streak(from, toV, Pal.Hex("FFD84A").A(0.92f), 0.12f, s.Dur + 0.08f, 9196);
-                    }
-                    if (_drop && WorldFx.I != null)
+                    if (_drop)
                     {
                         var hd = Defs.Hero(s.Hero);
                         WorldFx.I.Rune(s.To.ToV(), s.Ult ? 2.2f : 1.5f, Pal.Hex(hd.Tint ?? "FFD24A").A(0.9f), s.Dur + 0.35f, 120f, 97);
@@ -3256,6 +3330,7 @@ namespace Liangshan
                 var b = s.To.ToV();
                 if (_drop)
                 {
+                    // 金砖从目标头顶正上方加速砸下，越近越大，脚下影子越来越实。
                     float fall = Tween.InCubic(k);
                     var land = b + new Vector2(0, 0.4f);
                     _root.localPosition = Vector2.zero;
@@ -3274,6 +3349,7 @@ namespace Liangshan
                     case ShotKind.Arrow:
                     {
                         _root.localPosition = Vector2.zero;
+                        // 对齐乡亲胸前弓弦高度 -> 外星军胸口高度，穿透箭沿该直线一穿到底，视觉与每次擦身受击完全重合！
                         var from = a + new Vector2(0, 0.42f);
                         var to = b + new Vector2(0, 0.42f);
                         var d = to - from;
@@ -3281,19 +3357,24 @@ namespace Liangshan
                         var flyEnd = to + dir * 0.22f;
                         var p = Vector2.Lerp(from, flyEnd, k);
                         _sr.transform.localPosition = p;
-                        if (s.Hero == HeroId.XieZhen)
-                            _sr.transform.localRotation = Quaternion.Euler(0, 0, -Time.time * 540f);
-                        else
-                            _sr.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
+                        _sr.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
                         if (k > 0.02f) EmitTrails();
-                        if (_shadow) _shadow.enabled = false;
+                        if (_shadow)
+                        {
+                            _shadow.enabled = true;
+                            _shadow.color = new Color(0.03f, 0.05f, 0.09f, 0.22f);
+                            _shadow.transform.localPosition = p - new Vector2(0, 0.36f);
+                            _shadow.transform.localScale = new Vector3(0.38f, 0.11f, 1f) * _sc;
+                        }
                         break;
                     }
                     case ShotKind.Slam:
                     {
+                        // 偃月重刀、水磨禅杖腾空重劈：实体重兵高高扬起再迎头劈落，后跟半透残影，地面实影收紧。
                         var from = a + new Vector2(0, 0.68f);
                         var to = b + new Vector2(0, 0.45f);
                         var g = Vector2.Lerp(a, b, k);
+                        float arc = 1.28f * 4f * k * (1f - k);
                         var d = to - from;
                         float face = d.sqrMagnitude > 0.001f ? Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f : 0f;
                         float side = a.x <= b.x ? 1f : -1f;
@@ -3310,7 +3391,6 @@ namespace Liangshan
                         }
                         _sr.transform.localPosition = PosAt(k);
                         _sr.transform.localRotation = Quaternion.Euler(0, 0, AngAt(k));
-                        if (_aura) _aura.transform.localRotation = Quaternion.Euler(0, 0, -side * Time.time * 540f);
                         if (_ghostA)
                         {
                             _ghostA.enabled = k > 0.07f;
@@ -3335,21 +3415,23 @@ namespace Liangshan
                         _root.localPosition = p;
                         var d = b - a;
                         float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
-                        _sr.transform.localRotation = Quaternion.Euler(0, 0, ang - 90f);
+                        if (s.Kind == ShotKind.Bolt) _sr.transform.localRotation = Quaternion.Euler(0, 0, ang - 45f);
+                        else _sr.transform.localRotation = Quaternion.Euler(0, 0, ang - 90f);
                         if (k > 0.05f) EmitTrails();
                         break;
                     }
                     case ShotKind.Beam:
                     {
-                        bool water = s.Hero == HeroId.ShanTinggui;
-                        var c = Pal.Hex(Defs.Hero(s.Hero).Tint ?? (water ? "6FC8FF" : "FF8A2A"));
-                        var deep = Color.Lerp(c, new Color(0.05f, 0.05f, 0.08f, 1f), 0.55f);
+                        // 持续射线：纤细凝练的流光束（束宽严格控制在人物头宽的 1/3 左右，约 0.20~0.26 单位）+ 末端爆点星芒。
+                        var c = Pal.Hex(Defs.Hero(s.Hero).Tint ?? "FF8A2A");
+                        var deep = Color.Lerp(c, new Color(0.08f, 0.03f, 0.02f, 1f), 0.55f);
                         var from = a + new Vector2(0, 0.48f);
                         var to = b + new Vector2(0, 0.40f);
                         var d = to - from;
                         float len = d.magnitude;
                         var rot = Quaternion.Euler(0, 0, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
                         _root.localPosition = Vector2.zero;
+                        // fx_beam_lut 为 512x128 (高 0.25 单位)，乘 4f 换算世界宽度：折射副光束更纤秀凝练，分叉棱镜点亮起星芒！
                         bool refracted = s.PiercedCount > 0;
                         float beamW = Mathf.Clamp(s.Radius * 0.36f + 0.06f, 0.16f, 0.26f) * (refracted ? 0.74f : 1f) * (0.93f + 0.07f * Mathf.Sin(Time.time * 26f));
                         float flow = Defs.BeamFlowSpeed / Mathf.Max(0.35f, Defs.VfxPace);
@@ -3380,16 +3462,15 @@ namespace Liangshan
                     case ShotKind.Bomb:
                     case ShotKind.MiniBomb:
                     {
-                        var hd = Defs.Hero(s.Hero);
-                        float h = s.Kind == ShotKind.MiniBomb ? 0.7f : 1.55f;
+                        float h = s.Kind == ShotKind.MiniBomb ? 0.7f : 1.45f;
                         if (s.Kind != ShotKind.MiniBomb) a += new Vector2(0, 0.45f);
                         var ground = Vector2.Lerp(a, b, k);
                         _root.localPosition = ground;
                         float z = h * 4f * k * (1 - k);
                         _sr.transform.localPosition = new Vector2(0, z + 0.14f);
-                        float spinDeg = s.Hero == HeroId.KongLiang ? -k * 560f : -k * 340f;
-                        _sr.transform.localRotation = Quaternion.Euler(0, 0, spinDeg);
-                        float baseSize = _weapon ? _len : (s.Kind == ShotKind.MiniBomb ? 0.34f : 0.56f * (hd != null ? hd.ProjSize : 1f)) * _sc;
+                        _sr.transform.localRotation = Quaternion.Euler(0, 0, -k * 400f);
+                        // 炸弹弹体比例贴合小人双手（普通炸弹约 0.44 单位，不再像巨型铁球）
+                        float baseSize = _weapon ? _len : (s.Kind == ShotKind.MiniBomb ? 0.30f : 0.44f) * _sc;
                         float sz = baseSize * (1f + z * 0.10f);
                         _sr.transform.localScale = Vector3.one * sz;
                         if (_fuse && !_weapon)
@@ -3400,14 +3481,11 @@ namespace Liangshan
                         _shadow.transform.localScale = new Vector3(1.05f, 0.38f, 1f) * baseSize * (0.5f + 0.5f / (1f + z * 0.4f));
                         _shadow.color = new Color(0.02f, 0.05f, 0.1f, 0.46f / (1f + z * 0.28f));
                         EmitTrails();
-                        if (s.Kind != ShotKind.MiniBomb && Time.time >= _puffAt && WorldFx.I != null)
+                        if (s.Kind != ShotKind.MiniBomb && Time.time >= _puffAt)
                         {
-                            _puffAt = Time.time + 0.08f;
+                            _puffAt = Time.time + 0.09f;
                             var at = (Vector2)_root.localPosition + new Vector2(0, z + 0.15f);
-                            Color smCol = s.Hero == HeroId.WeiDingguo ? Pal.Hex("FF6422").A(0.45f)
-                                : s.Hero == HeroId.LingZhen ? Pal.Hex("B880FF").A(0.38f)
-                                : new Color(0.75f, 0.72f, 0.68f, 0.4f);
-                            WorldFx.I.Smoke(at, 1, sz * 0.58f, smCol, 0.42f, 0.04f, 0.16f, 9150);
+                            WorldFx.I.Smoke(at, 1, sz * 0.6f, new Color(0.62f, 0.6f, 0.58f, 0.4f), 0.45f, 0.04f, 0.15f, 9150);
                         }
                         break;
                     }
@@ -3447,8 +3525,6 @@ namespace Liangshan
                         var g = Vector2.Lerp(a, b, k);
                         _root.localPosition = g + new Vector2(Mathf.Sin(k * 9f) * 0.15f, 0.42f);
                         _sr.transform.localRotation = Quaternion.Euler(0, 0, Time.time * 680f);
-                        if (_aura && s.Hero == HeroId.FanRui)
-                            _aura.transform.localRotation = Quaternion.Euler(0, 0, -Time.time * 960f);
                         if (_shadow)
                         {
                             _shadow.transform.localPosition = new Vector2(0, -0.42f);
@@ -3460,32 +3536,20 @@ namespace Liangshan
                     case ShotKind.Fireball:
                     {
                         _root.localPosition = Vector2.zero;
-                        Vector2 g, p, vel;
+                        Vector2 g, p;
                         if (s.Ult)
                         {
                             g = b;
                             p = Vector2.Lerp(a, b, Tween.InCubic(k) * 0.5f + k * 0.5f);
-                            vel = b - a;
                         }
                         else
                         {
-                            var a0 = a + new Vector2(0, 0.5f);
-                            g = Vector2.Lerp(a0, b, k);
+                            a += new Vector2(0, 0.5f);
+                            g = Vector2.Lerp(a, b, k);
                             p = g + new Vector2(0, 1.35f * 4f * k * (1 - k) + 0.2f);
-                            vel = (b - a0) + new Vector2(0, 1.35f * 4f * (1f - 2f * k));
                         }
                         _sr.transform.localPosition = p;
-                        if (s.Hero == HeroId.QinMing)
-                        {
-                            float ang = vel.sqrMagnitude > 1e-4f ? Mathf.Atan2(vel.y, vel.x) * Mathf.Rad2Deg - 90f : 0f;
-                            _sr.transform.localRotation = Quaternion.Euler(0, 0, ang);
-                            _sr.transform.localScale = Vector3.one * (s.Ult ? 1.28f : 0.88f) * _sc;
-                            if (_fuse) _fuse.transform.localScale = Vector3.one * (1.2f + 0.35f * Mathf.Sin(Time.time * 42f));
-                        }
-                        else
-                        {
-                            _sr.transform.localScale = Vector3.one * (s.Ult ? 1.38f : 0.84f) * _sc * (0.92f + 0.08f * Mathf.Sin(Time.time * 30f));
-                        }
+                        _sr.transform.localScale = Vector3.one * (_weapon ? _len : (s.Ult ? 1.38f : 0.84f) * _sc) * (0.92f + 0.08f * Mathf.Sin(Time.time * 30f));
                         _shadow.transform.localPosition = g - new Vector2(0, 0.2f);
                         _shadow.transform.localScale = new Vector3(0.62f, 0.18f, 1f) * _sc * (s.Ult ? 2f : 1f) * (0.5f + 0.5f * k);
                         EmitTrails();
@@ -3495,16 +3559,8 @@ namespace Liangshan
                     {
                         var g = Vector2.Lerp(a, b, k);
                         float arc = 0.72f * 4f * k * (1 - k);
-                        var cur = g + new Vector2(0, 0.45f + arc);
-                        _root.localPosition = cur;
+                        _root.localPosition = g + new Vector2(0, 0.45f + arc);
                         _sr.transform.localRotation = Quaternion.Euler(0, 0, -Time.time * 780f);
-                        if (_lance)
-                        {
-                            var rel = (a + new Vector2(0, 0.48f)) - cur;
-                            _lance.transform.localPosition = rel * 0.5f;
-                            _lance.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(-rel.y, -rel.x) * Mathf.Rad2Deg);
-                            _lance.transform.localScale = new Vector3(rel.magnitude, 0.22f + 0.04f * Mathf.Sin(Time.time * 40f), 1f);
-                        }
                         if (_shadow)
                         {
                             _shadow.transform.localPosition = new Vector2(0, -0.45f - arc);
@@ -3515,9 +3571,11 @@ namespace Liangshan
                     }
                     case ShotKind.Qi:
                     {
+                        // 近战乡亲弯月钢刃刀气：沿劈砍方向贴地疾掠破空，外层英雄流派色刃芒 + 内层寒铁亮白刃口，末段利落收束消散。
                         var qc = Pal.Hex(Defs.Hero(s.Hero).Tint ?? "8CE0FF");
                         var d = b - a;
                         var dir = d.sqrMagnitude > 1e-4f ? d.normalized : Vector2.up;
+                        // Art.Crescent (512x128, PPU=512 => 宽 1.0u × 厚 0.25u) 默认刃锋朝 +Y
                         var rot = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
                         _root.localPosition = Vector2.Lerp(a, b, k) + new Vector2(0, 0.36f);
                         float span = (s.Ult ? 1.48f : 1.12f) * _sc * (0.92f + 0.20f * k);
@@ -3540,6 +3598,12 @@ namespace Liangshan
                 if (_weapon) TickWeapon(a, b, k);
             }
 
+            /// <summary>
+            /// 对标《永远的蔚蓝星球》骑士飞斧与物理重兵表现：
+            /// 1) 清晰鲜明的精钢兵器本体（绝不糊白）高速旋转或突刺飞向外星军；
+            /// 2) 武器周边环绕饱满的冰青亮蓝旋风刀环（fx_spin_vortex）或螺旋破阵风锥（fx_spear_cone）；
+            /// 3) 身后拉出连接出手乡亲与飞行兵器的冰青气流尾带，打击力量感拉满！
+            /// </summary>
             void BuildMelee(HeroDef hd)
             {
                 var s = _s;
@@ -3552,27 +3616,25 @@ namespace Liangshan
                 {
                     _style = MeleeStyle.Spear;
                     weapon = Art.Img(hd.Proj ?? "wp_spear");
-                    _len = (s.Hero == HeroId.LinChong ? 1.68f : s.Hero == HeroId.LuJunyi ? 1.62f : 1.44f) * hd.ProjSize * sc;
-                    var lanceSpr = WorldFx.Spr(_root, Art.Beam, Vector2.zero, 1f, 9206, Color.white.A(0), "lance");
-                    _lance = s.Hero == HeroId.XuNing ? lanceSpr : WorldFx.Additive(lanceSpr);
+                    _len = 1.52f * hd.ProjSize * sc;
                 }
                 else if (hd.Proj == "wp_axe")
                 {
                     _style = MeleeStyle.Axe;
                     weapon = Art.Img("wp_axe");
-                    _len = 1.16f * hd.ProjSize * sc;
+                    _len = 1.12f * hd.ProjSize * sc;
                 }
                 else if (hd.Proj == "wp_ironfist" || hd.Proj == null)
                 {
                     _style = MeleeStyle.Fist;
                     weapon = Art.Img(hd.Proj ?? "wp_ironfist");
-                    _len = 0.98f * hd.ProjSize * sc;
+                    _len = 0.94f * hd.ProjSize * sc;
                 }
                 else
                 {
                     _style = MeleeStyle.Blade;
                     weapon = Art.Img(hd.Proj);
-                    _len = 1.14f * hd.ProjSize * sc;
+                    _len = 1.24f * hd.ProjSize * sc;
                 }
                 bool spin = _style == MeleeStyle.Blade || _style == MeleeStyle.Axe;
                 if (spin)
@@ -3581,66 +3643,47 @@ namespace Liangshan
                     _ghostB = WorldFx.Spr(_root, weapon, Vector2.zero, gLen, 9207, Color.white.A(0.16f), "ghostB");
                     _ghostA = WorldFx.Spr(_root, weapon, Vector2.zero, gLen, 9208, Color.white.A(0.30f), "ghostA");
                 }
-                _sr = WorldFx.Spr(_root, weapon, Vector2.zero, _len, 9210);
-                if (spin)
+                _sr = WorldFx.Spr(_root, weapon, Vector2.zero, _len, _style == MeleeStyle.Spear ? 9540 : 9210);
+                var heroTint = Pal.Hex(hd.Tint ?? "38D8FF");
+                if (spin && hd.Rarity < 3)
                 {
-                    if (_style == MeleeStyle.Axe)
-                    {
-                        // 李铁牛（史诗 R3 · 旋风油锯）：轰鸣橙红火焰旋风环 + 高温火花尾迹！
-                        _shellSize = _len * 1.64f;
-                        _aura = WorldFx.Spr(_root, Art.Img("fx_wind_shell"), Vector2.zero, _shellSize, 9206, Pal.Hex("FFB066").A(0.75f), "shell");
-                        _vortex = WorldFx.Spr(_aura.transform, Art.Img("fx_fire_vortex"), Vector2.zero, 1.02f, 9211, Color.white.A(0.95f), "vortex");
-                        var wakeHost = new GameObject("wake").transform;
-                        wakeHost.SetParent(_root, false);
-                        _fuse = WorldFx.Spr(wakeHost, Art.Clear, Vector2.zero, 0.01f, 9205, Color.clear, "wakeAnchor");
-                        Wisp(wakeHost, 0.28f, _shellSize * 0.80f, Pal.Hex("FF6A18"), false, 0.92f);
-                        var coreHost = new GameObject("wakeCore").transform;
-                        coreHost.SetParent(wakeHost, false);
-                        Wisp(coreHost, 0.16f, _shellSize * 0.38f, Pal.Hex("FFE27A"), true, 0.82f);
-                    }
-                    else
-                    {
-                        // 王铁柱（稀有 R2 · 剔骨快刀）：精悍银白刀风弧，尺寸收紧以拉开与R3/R4品质差！
-                        _shellSize = _len * 1.18f;
-                        _aura = WorldFx.Spr(_root, Art.Img("fx_wind_shell"), Vector2.zero, _shellSize, 9206, Pal.Hex("DCEEFF").A(0.55f), "shell");
-                        _vortex = WorldFx.Additive(WorldFx.Spr(_aura.transform, Art.Img("fx_spin_vortex"), Vector2.zero, 0.82f, 9211,
-                            Pal.Hex("B8ECFF").A(0.22f), "vortex"));
-                        var wakeHost = new GameObject("wake").transform;
-                        wakeHost.SetParent(_root, false);
-                        _fuse = WorldFx.Spr(wakeHost, Art.Clear, Vector2.zero, 0.01f, 9205, Color.clear, "wakeAnchor");
-                        Wisp(wakeHost, 0.18f, _shellSize * 0.52f, Pal.Hex("8CC8F0"), false, 0.65f);
-                    }
+                    var wakeHost = new GameObject("wake").transform;
+                    wakeHost.SetParent(_root, false);
+                    _fuse = WorldFx.Spr(wakeHost, Art.Clear, Vector2.zero, 0.01f, 9205, Color.clear, "wakeAnchor");
+                    Wisp(wakeHost, 0.22f, _len * 0.6f, heroTint, false, 0.8f);
+                }
+                else if (spin)
+                {
+                    // 蔚蓝星球飞斧：兵器包在一颗半透明风球里，亮月牙始终朝飞行方向，球里的风带自己转；身后拖几股会散开的风丝。
+                    _shellSize = _len * (_style == MeleeStyle.Axe ? 1.62f : 1.5f);
+                    _aura = WorldFx.Spr(_root, Art.Img("fx_wind_shell"), Vector2.zero, _shellSize, 9206, Color.white.A(0.9f), "shell");
+                    _vortex = WorldFx.Additive(WorldFx.Spr(_aura.transform, Art.Img("fx_spin_vortex"), Vector2.zero, 0.92f, 9211,
+                        Color.Lerp(heroTint, Color.white, 0.45f).A(hd.Rarity >= 4 ? 0.45f : 0.32f), "vortex"));
+                    var wakeHost = new GameObject("wake").transform;
+                    wakeHost.SetParent(_root, false);
+                    _fuse = WorldFx.Spr(wakeHost, Art.Clear, Vector2.zero, 0.01f, 9205, Color.clear, "wakeAnchor");
+                    Wisp(wakeHost, 0.3f, _shellSize * 0.85f, Color.Lerp(heroTint, Pal.Hex("0A3C70"), 0.35f), false, 1f);
+                    var coreHost = new GameObject("wakeCore").transform;
+                    coreHost.SetParent(wakeHost, false);
+                    Wisp(coreHost, 0.18f, _shellSize * 0.4f, Color.Lerp(heroTint, Color.white, 0.55f), true, 0.75f);
                 }
                 else if (_style == MeleeStyle.Spear)
                 {
-                    if (s.Hero == HeroId.LinChong)
-                    {
-                        // 林班长（传说 R4 · 液氮冰炮）：双环极寒超导冷凝气锥 + 汹涌白青液氮寒雾尾！
-                        _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_spear_cone"), new Vector2(0f, 0.08f),
-                            1.48f, 9209, Color.white.A(0.98f), "cryoCone");
-                        Wisp(_sr.transform, 0.24f, 0.78f * sc, Pal.Hex("64F2FF"), true, 0.92f);
-                    }
-                    else if (s.Hero == HeroId.LuJunyi)
-                    {
-                        // 卢宗师（传说 R4 · 醒狮金棍）：金龙雷霆破空激波套 + 璀璨金青电光尾！
-                        _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_gold_cone"), new Vector2(0f, 0.08f),
-                            1.46f, 9209, Color.white.A(0.98f), "lionCone");
-                        Wisp(_sr.transform, 0.22f, 0.68f * sc, Pal.Hex("FFD448"), true, 0.90f);
-                    }
-                    else
-                    {
-                        // 徐农机（史诗 R3 · 液压抓钳）：紫金重工破甲冲击锥 + 液压黄罡风！
-                        _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_purple_cone"), new Vector2(0f, 0.08f),
-                            1.28f, 9209, Color.white.A(0.90f), "clampCone");
-                        Wisp(_sr.transform, 0.17f, 0.48f * sc, Pal.Hex("FFC43D"), false, 0.78f);
-                    }
+                    // 随枪尖 100% 锁死同步的破阵枪罡（挂在本次 ShotView 内，每帧严格对齐当前枪尖 pos，绝不提前跑完脱节！）
+                    var thrustSpr = Art.Img("fx_spear_thrust_lut");
+                    _aura = WorldFx.Spr(_root, thrustSpr, Vector2.zero, 1f, 9538, Color.white, "spearWakeUnder");
+                    _aura.sharedMaterial = WorldFx.UberMat(false);
+                    _vortex = WorldFx.Spr(_root, thrustSpr, Vector2.zero, 1f, 9539, Color.white, "spearWakeCore");
+                    _vortex.sharedMaterial = WorldFx.UberMat(true);
+                    Wisp(_sr.transform, 0.14f, 0.28f * sc, heroTint, true, 0.7f);
+                    if (hd.Rarity >= 4) Wisp(_sr.transform, 0.18f, 0.16f * sc, Color.Lerp(heroTint, Color.white, 0.6f), true, 0.85f);
                 }
                 else
                 {
-                    // 武教练（史诗 R3 · 重炮铁拳）：紫金双环音爆铁拳气锥呼啸轰出！
-                    _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_gold_cone"), new Vector2(0f, 0.06f),
-                        1.48f, 9209, Pal.Hex("FFCE66").A(0.92f), "fistCone");
-                    AddTrail(0.16f, 0.50f * sc, Pal.Hex("B86CFF").A(0.58f), true);
+                    // 武教练打虎铁拳：破空音爆锥包裹铁拳呼啸轰出
+                    _aura = WorldFx.Spr(_sr.transform, Art.Img("fx_spear_cone"), new Vector2(0f, 0.06f),
+                        1.48f, 9209, Pal.Hex("FFCE66").A(0.94f), "fistCone");
+                    AddTrail(0.16f, 0.48f * sc, Pal.Hex("F29E28").A(0.52f), false);
                 }
             }
 
@@ -3673,6 +3716,7 @@ namespace Liangshan
                     {
                         case MeleeStyle.Blade:
                         {
+                            // 刀剑旋转破风飞出，转数沉稳清晰不晃眼
                             float arcLift = 0.22f * 4f * t * (1f - t);
                             float dirSign = _cut == 1 ? -_side : _side;
                             return (p + perp * (dirSign * 0.30f * Mathf.Sin(t * Mathf.PI)) + new Vector2(0, arcLift), face + 25f * dirSign - t * (460f / vp) * dirSign);
@@ -3684,6 +3728,7 @@ namespace Liangshan
                         }
                         case MeleeStyle.Spear:
                         {
+                            // 长枪突刺：摒弃过猛的 OutCubic 前段瞬移，改为稳健加速推进，×1 速度下全程看清整杆神枪贯入敌阵
                             float thrust = Mathf.Lerp(t, Tween.OutQuad(t), 0.38f);
                             return (Vector2.Lerp(a - dir * 0.22f, b + dir * 0.32f, thrust), face);
                         }
@@ -3695,29 +3740,29 @@ namespace Liangshan
                 var (pos, ang) = Pose(k);
                 if (_style == MeleeStyle.Spear)
                 {
-                    var tail = pos - dir * _len;
                     _sr.transform.localPosition = pos - dir * (_len * 0.5f);
-                    var span = s.Hero == HeroId.LinChong ? (pos - dir * (_len * 0.25f) - a) : (tail - a);
-                    float len = Mathf.Max(0.05f, Vector2.Dot(span, dir));
-                    _lance.transform.localPosition = a + dir * (len * 0.5f);
-                    _lance.transform.localRotation = Quaternion.Euler(0, 0, face + 90f);
-                    if (s.Hero == HeroId.LinChong)
+                    if (_aura && _vortex)
                     {
-                        // 液氮冰炮喷射出粗壮高亮的极寒白青液氮柱！
-                        _lance.transform.localScale = new Vector3(len, 0.88f * pop, 1f);
-                        _lance.color = Pal.Hex("5CF2FF").A(0.85f * (1f - 0.25f * k));
-                    }
-                    else if (s.Hero == HeroId.LuJunyi)
-                    {
-                        // 醒狮金棍身后拖出璀璨金色雷霆罡风带！
-                        _lance.transform.localScale = new Vector3(len, 0.54f * pop, 1f);
-                        _lance.color = Pal.Hex("FFD448").A(0.78f * (1f - 0.3f * k));
-                    }
-                    else
-                    {
-                        // 徐农机重型工程黄液压伸缩大臂！
-                        _lance.transform.localScale = new Vector3(len, 0.36f * pop, 1f);
-                        _lance.color = Pal.Hex("E8A824").A(0.92f * (1f - 0.2f * k));
+                        var hd = Defs.Hero(s.Hero);
+                        var tc = Pal.Hex(hd.Tint ?? "DCEFFF");
+                        var deep = Color.Lerp(tc, new Color(0.03f, 0.06f, 0.14f, 1f), 0.62f);
+                        var headPt = pos + dir * 0.06f;
+                        var tailOrigin = a - dir * 0.18f;
+                        var tailFollow = pos - dir * (_len * 1.18f);
+                        var tailPt = Vector2.Lerp(tailOrigin, tailFollow, Mathf.SmoothStep(0f, 1f, k * 0.88f));
+                        float wakeLen = Mathf.Max(0.32f, Vector2.Distance(tailPt, headPt));
+                        var midPt = (tailPt + headPt) * 0.5f;
+                        var wRot = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+                        float wakeW = (hd.Rarity >= 4 ? 0.62f : 0.46f) * pop / 0.375f;
+                        float dis = Mathf.Clamp01((k - 0.75f) / 0.25f) * 0.52f;
+                        var scroll = new Vector4(-2.4f / vp, 0.28f, -1.5f / vp, -0.35f);
+                        var nScale = new Vector2(Mathf.Max(1.2f, wakeLen * 0.65f), 1.35f);
+                        _aura.transform.localPosition = _vortex.transform.localPosition = midPt;
+                        _aura.transform.localRotation = _vortex.transform.localRotation = wRot;
+                        _aura.transform.localScale = new Vector3(wakeLen, wakeW * 1.08f, 1f);
+                        _vortex.transform.localScale = new Vector3(wakeLen, wakeW * 0.92f, 1f);
+                        WorldFx.SetUber(_aura, deep.A(0.62f * pop), tc, dis, 0.055f, 1f, 0f, scroll, nScale, 1.35f);
+                        WorldFx.SetUber(_vortex, tc.A(0.92f * pop), Color.Lerp(tc, Color.white, 0.72f), dis, 0.055f, 1f, 0f, scroll, nScale, 2.15f);
                     }
                 }
                 else _sr.transform.localPosition = pos;
@@ -3725,16 +3770,16 @@ namespace Liangshan
                 float size = _len * pop * apex * (_style == MeleeStyle.Fist ? 1f + 0.14f * Mathf.Sin(k * 40f) : 1f);
                 _sr.transform.localScale = Vector3.one * size;
                 if (_fuse) _fuse.transform.parent.localPosition = pos;
-                if (_vortex)
+                if (_vortex && _style != MeleeStyle.Spear)
                 {
                     var (prev, _) = Pose(k - 0.04f);
                     var vel = pos - prev;
                     float head = vel.sqrMagnitude > 1e-6f ? Mathf.Atan2(vel.y, vel.x) * Mathf.Rad2Deg - 90f : face;
-                    float breathe = 1f + 0.05f * Mathf.Sin(Time.time * 38f);
+                    float breathe = 1f + 0.05f * Mathf.Sin(Time.time * 30f);
                     _aura.transform.localPosition = pos;
                     _aura.transform.localRotation = Quaternion.Euler(0, 0, head);
                     _aura.transform.localScale = Vector3.one * (_shellSize * pop * breathe);
-                    _vortex.transform.localRotation = Quaternion.Euler(0, 0, -_side * Time.time * 640f);
+                    _vortex.transform.localRotation = Quaternion.Euler(0, 0, -_side * Time.time * (420f / vp));
                 }
                 if (_ghostA)
                 {
@@ -3754,7 +3799,7 @@ namespace Liangshan
                 if (k > 0.02f) EmitTrails();
             }
 
-            /// <summary>好汉兵器弹道：尖朝飞行方向，飞斧、金砖、渔网、套索打着旋，脚下带实影。</summary>
+            /// <summary>乡亲兵器弹道：尖朝飞行方向，飞斧、金砖、渔网、套索打着旋，脚下带实影。</summary>
             void TickWeapon(Vector2 a, Vector2 b, float k)
             {
                 if (_s.Kind == ShotKind.Bomb) return;
@@ -3764,16 +3809,11 @@ namespace Liangshan
                     float vp = Mathf.Max(0.35f, Defs.VfxPace);
                     float rate = (_s.Kind == ShotKind.Wind ? 320f : _s.Kind == ShotKind.Lasso ? 440f : 500f) / vp;
                     _sr.transform.localRotation = Quaternion.Euler(0, 0, -Time.time * rate);
-                    if (_lance) _lance.transform.localRotation = Quaternion.Euler(0, 0, -Time.time * rate * 1.25f);
                 }
                 else if (_s.Kind != ShotKind.Arrow)
                     _sr.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
                 if (_s.Kind == ShotKind.Wind) _sr.transform.localScale = Vector3.one * _len * (0.75f + 0.65f * k);
-                if (_s.Kind == ShotKind.Arrow)
-                {
-                    if (_shadow) _shadow.enabled = false;
-                    return;
-                }
+                if (_s.Kind == ShotKind.Arrow) return;
                 var ground = Vector2.Lerp(a, b, k) - new Vector2(0, 0.35f);
                 _shadow.transform.localPosition = ground - (Vector2)_root.localPosition;
                 _shadow.transform.localScale = new Vector3(0.48f, 0.14f, 1f) * _sc;

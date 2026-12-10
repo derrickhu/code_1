@@ -1,0 +1,5 @@
+<linker>
+  <!-- 防止团结/Unity WebGL IL2CPP 裁剪 com.gp.publish-sdk 的微信运行驱动（OpenID/UnionID/经分/GM） -->
+  <assembly fullname="Gp.PublishSdk" preserve="all" />
+  <assembly fullname="Gp.PublishSdk.WeChat" preserve="all" />
+</linker>

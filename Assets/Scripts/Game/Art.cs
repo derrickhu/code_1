@@ -101,12 +101,26 @@ namespace Liangshan
     {
         static readonly Dictionary<string, Sprite> Cache = new Dictionary<string, Sprite>();
 
-        public static Sprite Rounded => Get("rounded", () => RoundRect(128, 14, 0));
-        public static Sprite RoundedSmall => Get("rounded_s", () => RoundRect(64, 7, 0));
+        public static Sprite Rounded => Get("rounded", () => RoundRect(256, 64, 0));
+        public static Sprite RoundedSmall => Get("rounded_s", () => RoundRect(256, 36, 0));
+        /// <summary>商业级引导发光细圆角框（3.2px 白金核心线 + 指数柔光晕，9 宫格任意拉伸丝滑抗锯齿）。</summary>
+        public static Sprite GuideFrame => Get("guide_frame", () => GlowRectTex(256, 26f, 3.2f, 16f));
+        /// <summary>业界顶级鎏金描边四角括弧引导框（深墨描边 + 香槟鎏金倒角 + 暖橘宝钻角饰 + 纤细游丝金线，与 slot_orange 美术一脉相承）。</summary>
+        public static Sprite GuideCornerFrame => Get("guide_corner_frame", () => GuideCornerFrameTex(320));
+        /// <summary>圆形/六边形目标专用鎏金星盘准星环（四段鎏金弧 + 四向菱钻指针 + 深墨描边，告别粗糙圆圈）。</summary>
+        public static Sprite GuideReticle => Get("guide_reticle", () => GuideReticleTex(320));
+        /// <summary>引导外圈柔和呼吸辉光框。</summary>
+        public static Sprite GuideGlowFrame => Get("guide_glow_frame", () => GlowRectTex(256, 30f, 1.8f, 26f));
+        /// <summary>极细发光圆环（用于点击涟漪、合星光波与聚光轻环，告别生硬粗圆圈）。</summary>
+        public static Sprite ThinRing => Get("thin_ring", () => ThinRingTex(256));
+        /// <summary>流光尖箭头（用于拖拽合成弧形光轨，指向清晰优雅）。</summary>
+        public static Sprite Chevron => Get("chevron", () => ChevronTex(96));
         /// <summary>怪物头顶利落微圆角扁框（对标参考图紧致直角感矩形条，杜绝肥厚大圆胶囊）。</summary>
-        public static Sprite HpBarRect => Get("hpbar_rect", () => RoundRect(64, 4, 0));
-        /// <summary>04 切角八边形战术底板（100 PPU 九宫格切角框，彻底杜绝椭圆胶囊变形）。</summary>
-        public static Sprite Pill => Get("pill", () => ChamferRect(160, 48, 12));
+        public static Sprite HpBarRect => Get("hpbar_rect", () => RoundRect(128, 12, 0));
+        public static bool Has(string name) => !string.IsNullOrEmpty(name) && Resources.Load<Sprite>("Art/" + name) != null;
+
+        /// <summary>工作室高定雕金珐琅 9-Slice 胶囊兜底贴图（全面禁绝程序裸画单色椭圆）。</summary>
+        public static Sprite Pill => Get("pill", () => Has("ui/pill_neutral") ? Skin("pill_neutral") : RoundRect(256, 126, 0));
         public static Sprite Circle => Get("circle", () => Disc(256, 0.02f));
         public static Sprite SoftDot => Get("softdot", () => Disc(128, 1f));
         /// <summary>上实下透的竖向渐变，用来做窄边的柔和过渡。</summary>
@@ -528,6 +542,7 @@ namespace Liangshan
         /// <summary>左、下、右、上。横条类上下为 0，配合按高度缩放使用。</summary>
         static Vector4 SkinBorder(string n)
         {
+            if (n.StartsWith("pill_")) return new Vector4(48, 0, 48, 0);
             if (n.EndsWith("_lip") && n.StartsWith("btn_")) return new Vector4(46, 46, 46, 46);
             if (n.EndsWith("_well") && n.StartsWith("btn_")) return new Vector4(22, 22, 22, 22);
             if (n.StartsWith("btn_")) return new Vector4(38, 38, 38, 38);
@@ -540,13 +555,11 @@ namespace Liangshan
             if (n.StartsWith("banner")) return new Vector4(148, 0, 148, 0);
             if (n.StartsWith("rank_badge_")) return new Vector4(76, 0, 76, 0);
             if (n.StartsWith("vtab_")) return new Vector4(36, 36, 36, 36);
-            if (n.StartsWith("tag_chip_")) return new Vector4(56, 0, 56, 0);
             if (n.StartsWith("codex_card")) return new Vector4(60, 60, 60, 60);
             if (n.StartsWith("codex_btab_")) return new Vector4(36, 36, 36, 24);
             if (n == "codex_tag_edge") return new Vector4(22, 16, 32, 12);
             switch (n)
             {
-                case "h_bond_pill": return new Vector4(30, 0, 30, 0);
                 case "rank_well": return new Vector4(48, 48, 48, 48);
                 case "rank_row":
                 case "rank_row_me": return new Vector4(44, 44, 44, 44);
@@ -567,6 +580,11 @@ namespace Liangshan
                 case "flame_bar": return new Vector4(60, 60, 230, 130);
                 case "h_start": return new Vector4(54, 54, 54, 54);
                 case "h_start_lip": return new Vector4(62, 62, 62, 62);
+                case "h_start_hex": return new Vector4(62, 0, 62, 0);
+                case "h_start_hex_lip": return new Vector4(70, 0, 70, 0);
+                case "h_podium_crest": return new Vector4(48, 0, 48, 0);
+                case "h_bond_pill": return new Vector4(22, 0, 22, 0);
+                case "h_bond_pill_lip": return new Vector4(24, 0, 24, 0);
                 case "forge_sel": return new Vector4(48, 48, 48, 48);
                 case "forge_card": return new Vector4(44, 44, 44, 44);
                 case "gacha_dock_gold": return new Vector4(52, 52, 52, 52);
@@ -592,11 +610,10 @@ namespace Liangshan
         static Texture2D NewTex(int w, int h) =>
             new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
 
-        static Sprite Make(Texture2D t, Vector4 border = default, float ppu = 0f)
+        static Sprite Make(Texture2D t, Vector4 border = default)
         {
             t.Apply(false, true);
-            float u = ppu > 0f ? ppu : Mathf.Max(t.width, t.height);
-            return Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(0.5f, 0.5f), u, 0, SpriteMeshType.FullRect, border);
+            return Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(0.5f, 0.5f), Mathf.Max(t.width, t.height), 0, SpriteMeshType.FullRect, border);
         }
 
         static Sprite Solid(int n)
@@ -624,34 +641,274 @@ namespace Liangshan
                 }
             t.SetPixels(px);
             float b = radius + 2;
-            return Make(t, new Vector4(b, b, b, b), 100f);
+            return Make(t, new Vector4(b, b, b, b));
         }
 
-        /// <summary>45 度切角八边形底板（100 PPU 九宫格），任何长宽比均保持利落 45° 切角与微亮内脊线，永不拉成椭圆。</summary>
-        static Sprite ChamferRect(int w, int h, float cut)
+        /// <summary>SDF 发光细圆角框：锐利纤细核心线 + 内外平滑指数衰减柔光晕（内缩 halo 防裁边，9 宫格无损缩放）。</summary>
+        static Sprite GlowRectTex(int n, float radius, float coreW, float haloW)
         {
-            var t = NewTex(w, h);
-            var px = new Color[w * h];
-            float hw = w * 0.5f - 1f, hh = h * 0.5f - 1f;
-            const float invSqrt2 = 0.70710678f;
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
+            var t = NewTex(n, n);
+            var px = new Color[n * n];
+            float pad = haloW + 2f;
+            float innerHalf = n * 0.5f - pad;
+            float r = Mathf.Min(radius, innerHalf - 2f);
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
                 {
-                    float dx = Mathf.Abs(x + 0.5f - w * 0.5f);
-                    float dy = Mathf.Abs(y + 0.5f - h * 0.5f);
-                    float dChamfer = (dx + dy - (hw + hh - cut)) * invSqrt2;
-                    float sd = Mathf.Max(Mathf.Max(dx - hw, dy - hh), dChamfer);
-                    float a = Mathf.Clamp01(0.5f - sd);
-                    if (a <= 0f) continue;
-                    // 内侧 1.5~3px 微亮倒角细线，摆脱纯平色块代码感
-                    float rimBand = 1f - Mathf.Clamp01(Mathf.Abs(-sd - 2.0f) / 1.1f);
-                    float topGloss = y > h * 0.52f ? 1.0f : 0.90f;
-                    float shade = Mathf.Clamp01(topGloss + rimBand * 0.14f);
-                    px[y * w + x] = new Color(shade, shade, shade, a);
+                    float qx = Mathf.Abs((x + 0.5f) - n * 0.5f) - (innerHalf - r);
+                    float qy = Mathf.Abs((y + 0.5f) - n * 0.5f) - (innerHalf - r);
+                    float d = Mathf.Sqrt(Mathf.Max(qx, 0f) * Mathf.Max(qx, 0f) + Mathf.Max(qy, 0f) * Mathf.Max(qy, 0f))
+                              + Mathf.Min(Mathf.Max(qx, qy), 0f) - r;
+                    float ad = Mathf.Abs(d);
+                    float core = Mathf.Exp(-Mathf.Pow(ad / Mathf.Max(0.8f, coreW), 2.2f));
+                    float halo = Mathf.Exp(-ad / Mathf.Max(2f, haloW)) * 0.52f;
+                    float edgeFade = Mathf.Clamp01((n * 0.5f - Mathf.Max(Mathf.Abs(x + 0.5f - n * 0.5f), Mathf.Abs(y + 0.5f - n * 0.5f))) / 4f);
+                    float a = Mathf.Clamp01(core + halo) * edgeFade;
+                    px[y * n + x] = new Color(1f, 1f, 1f, a);
                 }
             t.SetPixels(px);
-            float bx = cut + 4f, by = cut + 2f;
-            return Make(t, new Vector4(bx, by, bx, by), 100f);
+            float b = pad + r + 2f;
+            return Make(t, new Vector4(b, b, b, b));
+        }
+
+        /// <summary>业界顶级 9 宫格鎏金描边四角括弧框（深墨描边 + 金属倒角 + 四角暖橘菱钻 + 纤细游丝连线）。</summary>
+        static Sprite GuideCornerFrameTex(int n)
+        {
+            var t = NewTex(n, n);
+            var px = new Color[n * n];
+            float half = n * 0.5f;
+            float pad = 28f;
+            float innerHalf = half - pad;
+            float r = 22f;
+            float cornerSpan = 56f; // 沿每条边从四角各伸出 56px 鎏金括弧，中段留白透气
+
+            Color inkCol = Pal.Hex("2D1506");
+            Color hiGold = Pal.Hex("FFF9D6");
+            Color midGold = Pal.Hex("F8C64A");
+            Color lowGold = Pal.Hex("C87716");
+            Color gemEdge = Pal.Hex("E8581C");
+            Color gemCore = Pal.Hex("FFF2B2");
+            Color auraCol = Pal.Hex("FFD866");
+
+            for (int y = 0; y < n; y++)
+            {
+                float py = (y + 0.5f) - half;
+                float ay = Mathf.Abs(py);
+                for (int x = 0; x < n; x++)
+                {
+                    float px0 = (x + 0.5f) - half;
+                    float ax = Mathf.Abs(px0);
+
+                    // 1) 圆角矩形 SDF（d == 0 为框线中心，d < 0 为内部，d > 0 为外部）
+                    float qx = ax - (innerHalf - r);
+                    float qy = ay - (innerHalf - r);
+                    float d = Mathf.Sqrt(Mathf.Max(qx, 0f) * Mathf.Max(qx, 0f) + Mathf.Max(qy, 0f) * Mathf.Max(qy, 0f))
+                              + Mathf.Min(Mathf.Max(qx, qy), 0f) - r;
+                    float ad = Mathf.Abs(d);
+
+                    // 2) 严格计算距最近四角顶点的切向距离：Max(innerHalf - ax, innerHalf - ay) 在角尖为 0，沿两边渐增
+                    float distFromCorner = Mathf.Max(innerHalf - ax, innerHalf - ay);
+                    float armMask = 1f - Mathf.SmoothStep(cornerSpan - 6f, cornerSpan + 2f, distFromCorner);
+                    // 括弧末端利落收尖
+                    float tipTaper = Mathf.Lerp(1f, 0.35f, Mathf.SmoothStep(cornerSpan - 22f, cornerSpan, distFromCorner));
+
+                    // 括弧金属本体厚度（5.2px 半宽 + 2.4px 深墨外描边）
+                    float bHalfW = 5.2f * tipTaper;
+                    float bracketFill = Mathf.Clamp01(0.5f - (ad - bHalfW) * 1.15f) * armMask;
+                    float bracketInk = Mathf.Clamp01(0.5f - (ad - (bHalfW + 2.4f)) * 1.15f) * armMask;
+
+                    // 3) 四边中段极纤细鎏金游丝连线 + 柔光晕（16px 边缘柔和渐隐，彻底杜绝方形光晕裁边）
+                    float wireCore = Mathf.Exp(-Mathf.Pow(ad / 1.55f, 2.2f)) * 0.58f;
+                    float aura = Mathf.Exp(-ad / 10.5f) * (0.18f + 0.24f * armMask);
+                    float edgeFade = Mathf.SmoothStep(0f, 16f, half - Mathf.Max(ax, ay));
+
+                    // 4) 四角外侧嵌入式菱形暖橘宝钻（对标 slot_orange.png 视觉基因）
+                    float cornerCenter = innerHalf - r * 0.28f;
+                    float gx = ax - cornerCenter;
+                    float gy = ay - cornerCenter;
+                    float gemD = (Mathf.Abs(gx) + Mathf.Abs(gy)) * 0.7071f; // 45° 菱形距离
+                    float gemInk = Mathf.Clamp01(0.5f - (gemD - 10.6f) * 1.2f);
+                    float gemGold = Mathf.Clamp01(0.5f - (gemD - 8.2f) * 1.2f);
+                    float gemFill = Mathf.Clamp01(0.5f - (gemD - 5.4f) * 1.2f);
+                    float gemSpec = Mathf.Clamp01(0.5f - (gemD - 2.3f) * 1.2f);
+
+                    // 合成底色（柔光晕 + 纤细金丝）
+                    float baseA = Mathf.Clamp01(aura + wireCore) * edgeFade;
+                    Color col = Color.Lerp(auraCol, hiGold, Mathf.Clamp01(wireCore * 1.3f));
+                    col.a = baseA;
+
+                    // 叠层 1：括弧深墨描边
+                    if (bracketInk > 0.001f)
+                    {
+                        float a = bracketInk * edgeFade;
+                        col = AlphaOver(col, new Color(inkCol.r, inkCol.g, inkCol.b, a));
+                    }
+                    // 叠层 2：括弧 3D 鎏金倒角（上方/外沿高光香槟金，下方/内沿暖青铜金）
+                    if (bracketFill > 0.001f)
+                    {
+                        float bevel = Mathf.Clamp01(0.5f + d / Mathf.Max(1f, bHalfW) * 0.36f + (py / half) * 0.28f);
+                        Color gCol = bevel > 0.55f
+                            ? Color.Lerp(midGold, hiGold, (bevel - 0.55f) / 0.45f)
+                            : Color.Lerp(lowGold, midGold, bevel / 0.55f);
+                        col = AlphaOver(col, new Color(gCol.r, gCol.g, gCol.b, bracketFill * edgeFade));
+                    }
+                    // 叠层 3：四角菱钻
+                    if (gemInk > 0.001f)
+                        col = AlphaOver(col, new Color(inkCol.r, inkCol.g, inkCol.b, gemInk * edgeFade));
+                    if (gemGold > 0.001f)
+                        col = AlphaOver(col, new Color(hiGold.r, hiGold.g, hiGold.b, gemGold * edgeFade));
+                    if (gemFill > 0.001f)
+                    {
+                        Color gInner = Color.Lerp(gemEdge, gemCore, gemSpec);
+                        col = AlphaOver(col, new Color(gInner.r, gInner.g, gInner.b, gemFill * edgeFade));
+                    }
+
+                    px[y * n + x] = col;
+                }
+            }
+            t.SetPixels(px);
+            float border = pad + cornerSpan + 4f; // 88px 完整包住四角 L 括弧与菱钻，中段纯游丝可自由 9 宫格拉伸
+            return Make(t, new Vector4(border, border, border, border));
+        }
+
+        /// <summary>圆形/六边形专用鎏金星盘准星环（四段鎏金弧 + 四向菱钻内指箭头 + 深墨描边）。</summary>
+        static Sprite GuideReticleTex(int n)
+        {
+            var t = NewTex(n, n);
+            var px = new Color[n * n];
+            float half = n * 0.5f;
+            const float ringR = 0.77f;
+
+            Color inkCol = Pal.Hex("2D1506");
+            Color hiGold = Pal.Hex("FFF9D6");
+            Color midGold = Pal.Hex("F8C64A");
+            Color lowGold = Pal.Hex("C87716");
+            Color gemEdge = Pal.Hex("FF6A24");
+            Color gemCore = Pal.Hex("FFF4BD");
+            Color auraCol = Pal.Hex("FFD866");
+
+            for (int y = 0; y < n; y++)
+            {
+                float dy = (y + 0.5f - half) / half;
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = (x + 0.5f - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ang = Mathf.Atan2(dy, dx); // -pi..pi
+                    // 折叠到每个 90° 象限，0 为正交轴（0°/90°/180°/270°），pi/4 为斜向弧段中点
+                    float qAng = Mathf.Abs(Mathf.Repeat(ang + Mathf.PI * 0.25f, Mathf.PI * 0.5f) - Mathf.PI * 0.25f);
+                    float ad = Mathf.Abs(r - ringR);
+
+                    // 4 段鎏金斜弧（避开正交 4 轴留出 14° 精致透气缺口给菱钻）
+                    float arcMask = Mathf.SmoothStep(0.18f, 0.26f, qAng);
+                    float arcTaper = Mathf.Lerp(0.55f, 1.0f, Mathf.SmoothStep(0.18f, 0.42f, qAng));
+                    float arcHalfW = 0.030f * arcTaper;
+
+                    float arcFill = Mathf.Clamp01((arcHalfW - ad) * half * 0.9f) * arcMask;
+                    float arcInk = Mathf.Clamp01((arcHalfW + 0.015f - ad) * half * 0.9f) * arcMask;
+
+                    // 内圈极纤细金丝 + 柔和外光晕
+                    float innerWire = Mathf.Exp(-Mathf.Pow(Mathf.Abs(r - (ringR - 0.055f)) / 0.008f, 2.2f)) * 0.42f;
+                    float aura = Mathf.Exp(-ad / 0.075f) * 0.34f;
+                    float edgeFade = Mathf.Clamp01((1f - r) / 0.05f);
+
+                    // 4 向正交菱钻刻度（上下左右各 1 枚，带微妙内指尖角）
+                    float ax = Mathf.Abs(dx), ay = Mathf.Abs(dy);
+                    float major = Mathf.Max(ax, ay);
+                    float minor = Mathf.Min(ax, ay);
+                    float gx = major - ringR;
+                    float gy = minor;
+                    float gemD = (Mathf.Abs(gx) * 0.85f + Mathf.Abs(gy) * 1.15f);
+                    float gemInk = Mathf.Clamp01((0.068f - gemD) * half * 0.9f);
+                    float gemGold = Mathf.Clamp01((0.052f - gemD) * half * 0.9f);
+                    float gemFill = Mathf.Clamp01((0.035f - gemD) * half * 0.9f);
+                    float gemSpec = Mathf.Clamp01((0.016f - gemD) * half * 0.9f);
+
+                    Color col = Color.Lerp(auraCol, hiGold, Mathf.Clamp01(innerWire * 1.5f));
+                    col.a = Mathf.Clamp01(aura + innerWire) * edgeFade;
+
+                    if (arcInk > 0.001f)
+                        col = AlphaOver(col, new Color(inkCol.r, inkCol.g, inkCol.b, arcInk * edgeFade));
+                    if (arcFill > 0.001f)
+                    {
+                        float bevel = Mathf.Clamp01(0.5f + (r - ringR) / Mathf.Max(0.005f, arcHalfW) * 0.35f + dy * 0.25f);
+                        Color gCol = bevel > 0.55f
+                            ? Color.Lerp(midGold, hiGold, (bevel - 0.55f) / 0.45f)
+                            : Color.Lerp(lowGold, midGold, bevel / 0.55f);
+                        col = AlphaOver(col, new Color(gCol.r, gCol.g, gCol.b, arcFill * edgeFade));
+                    }
+                    if (gemInk > 0.001f)
+                        col = AlphaOver(col, new Color(inkCol.r, inkCol.g, inkCol.b, gemInk * edgeFade));
+                    if (gemGold > 0.001f)
+                        col = AlphaOver(col, new Color(hiGold.r, hiGold.g, hiGold.b, gemGold * edgeFade));
+                    if (gemFill > 0.001f)
+                    {
+                        Color gInner = Color.Lerp(gemEdge, gemCore, gemSpec);
+                        col = AlphaOver(col, new Color(gInner.r, gInner.g, gInner.b, gemFill * edgeFade));
+                    }
+
+                    px[y * n + x] = col;
+                }
+            }
+            t.SetPixels(px);
+            return Make(t);
+        }
+
+        static Color AlphaOver(Color dst, Color src)
+        {
+            float outA = src.a + dst.a * (1f - src.a);
+            if (outA <= 0.0001f) return Color.clear;
+            return new Color(
+                (src.r * src.a + dst.r * dst.a * (1f - src.a)) / outA,
+                (src.g * src.a + dst.g * dst.a * (1f - src.a)) / outA,
+                (src.b * src.a + dst.b * dst.a * (1f - src.a)) / outA,
+                outA);
+        }
+
+        /// <summary>极细发光圆环：仅 ~2% 纤细亮芯 + 柔和内外光晕。</summary>
+        static Sprite ThinRingTex(int n)
+        {
+            var t = NewTex(n, n);
+            var px = new Color[n * n];
+            float half = n * 0.5f;
+            const float ringR = 0.78f;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = (x + 0.5f - half) / half;
+                    float dy = (y + 0.5f - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ad = Mathf.Abs(r - ringR);
+                    float core = Mathf.Exp(-Mathf.Pow(ad / 0.017f, 2.2f));
+                    float halo = Mathf.Exp(-ad / 0.085f) * 0.45f;
+                    float edge = Mathf.Clamp01((1f - r) / 0.04f);
+                    px[y * n + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(core + halo) * edge);
+                }
+            t.SetPixels(px);
+            return Make(t);
+        }
+
+        /// <summary>高清抗锯齿流光燕尾箭头（朝右，用于引导弧形箭轨与流动方向指示）。</summary>
+        static Sprite ChevronTex(int n)
+        {
+            var t = NewTex(n, n);
+            var px = new Color[n * n];
+            float half = n * 0.5f;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f - half) / half; // -1..1
+                    float v = Mathf.Abs((y + 0.5f - half) / half); // 0..1
+                    // V 字箭翼：尖端在 (0.58, 0)，两翼收至 (-0.42, ±0.72)
+                    float lineU = 0.58f - v * 1.18f;
+                    float dist = Mathf.Abs(u - lineU) * 0.65f;
+                    float inWing = Mathf.Clamp01((0.76f - v) * 9f);
+                    float core = Mathf.Clamp01((0.145f - dist) * 18f) * inWing;
+                    float halo = Mathf.Exp(-dist / 0.16f) * 0.36f * Mathf.Clamp01((0.88f - v) * 6f);
+                    px[y * n + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(core + halo));
+                }
+            t.SetPixels(px);
+            return Make(t);
         }
 
         static Sprite FadeVertical(int w, int h)

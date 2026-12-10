@@ -32,6 +32,7 @@ namespace Liangshan
             }
             S = s ?? Meta.NewSave(Now);
             Meta.Normalize(S);
+            WxProfile.Adopt(S);
             Tick();
             Write();
         }
@@ -46,6 +47,7 @@ namespace Liangshan
             if (s == null) return false;
             S = s;
             Meta.Normalize(S);
+            WxProfile.Adopt(S);
             Tick();
             Write();
             return true;

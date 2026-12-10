@@ -10,6 +10,11 @@ namespace Liangshan.Sim
 
         public void Step(Battle b, float dt)
         {
+            if (b.Phase == Phase.Running && b.BoonPending)
+            {
+                b.PickBoon(BoonKind.CheapHaste);
+                return;
+            }
             if (b.Phase == Phase.Choosing)
             {
                 int pick = 0;
@@ -19,15 +24,27 @@ namespace Liangshan.Sim
                     for (int i = 0; i < b.Choices.Length; i++)
                     {
                         var c = b.Choices[i];
-                        var hd = Defs.Hero(c.Hero);
-                        float score = BestStar(b, c.Hero) * (hd.Carry ? 5f : 1.5f) + (hd.Carry ? 9f : -2f);
-                        if (c.Ult) score += 45f;
-                        if (c.Kind == PerkKind.Adv) score += 18f;
-                        else if (c.Kind == PerkKind.Morph) score += 12f;
-                        if (c.Eff == Eff.Count || c.Eff == Eff.Conduct || c.Eff == Eff.Refract) score += 11f;
-                        if (c.Eff == Eff.Surge || c.Eff == Eff.Top || c.Eff == Eff.Resonance) score += 9f;
-                        if (c.Eff == Eff.Shatter || c.Eff == Eff.Exec) score += 7f;
-                        if (c.Eff == Eff.Dmg || c.Eff == Eff.Area) score += 5f;
+                        float score;
+                        if (c.RoleGeneric)
+                        {
+                            bool carryRole = c.GenericRole != Role.Support && c.GenericRole != Role.Control;
+                            int maxRoleStar = 0;
+                            foreach (var sl in b.Slots)
+                                if (sl.Unit != null && sl.Unit.Def.Kind == c.GenericRole && sl.Unit.Star > maxRoleStar) maxRoleStar = sl.Unit.Star;
+                            score = maxRoleStar * (carryRole ? 4.2f : 1.2f) + (carryRole ? 6f : -2f);
+                        }
+                        else
+                        {
+                            var hd = Defs.Hero(c.Hero);
+                            score = BestStar(b, c.Hero) * (hd.Carry ? 5f : 1.5f) + (hd.Carry ? 9f : -2f);
+                            if (c.Ult) score += 45f;
+                            if (c.Kind == PerkKind.Adv) score += 18f;
+                            else if (c.Kind == PerkKind.Morph) score += 12f;
+                            if (c.Eff == Eff.Count || c.Eff == Eff.Conduct || c.Eff == Eff.Refract) score += 11f;
+                            if (c.Eff == Eff.Surge || c.Eff == Eff.Top || c.Eff == Eff.Resonance) score += 9f;
+                            if (c.Eff == Eff.Shatter || c.Eff == Eff.Exec) score += 7f;
+                            if (c.Eff == Eff.Dmg || c.Eff == Eff.Area) score += 5f;
+                        }
                         if (score > best) { best = score; pick = i; }
                     }
                 }

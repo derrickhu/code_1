@@ -4,9 +4,6 @@ using System.Reflection;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-#if UNITY_WEIXINMINIGAME && !UNITY_EDITOR
-using WeChatWASM;
-#endif
 
 namespace Liangshan
 {
@@ -43,8 +40,6 @@ namespace Liangshan
             _canvasRt = (RectTransform)go.transform;
             Root = Rect(_canvasRt, "Phone");
             Fit();
-            Font.textureRebuilt -= OnFontTextureRebuilt;
-            Font.textureRebuilt += OnFontTextureRebuilt;
             if (UnityEngine.Object.FindObjectOfType<EventSystem>() == null)
             {
                 var es = new GameObject("EventSystem");
@@ -54,12 +49,7 @@ namespace Liangshan
             }
         }
 
-        internal static readonly HashSet<Font> DirtyFonts = new HashSet<Font>();
-        static void OnFontTextureRebuilt(Font f)
-        {
-            if (f != null) DirtyFonts.Add(f);
-        }
-
+        static readonly HashSet<Font> DirtyFonts = new HashSet<Font>();
         public static void FlushDirtyFonts()
         {
             if (DirtyFonts.Count == 0 || Root == null) return;
@@ -198,29 +188,6 @@ namespace Liangshan
         static bool WxSafe(out float top, out float bottom)
         {
             top = bottom = 0f;
-#if UNITY_WEIXINMINIGAME && !UNITY_EDITOR
-            try
-            {
-                var info = WX.GetWindowInfo();
-                if (info == null) return false;
-                float wxW = (float)info.screenWidth, wxH = (float)info.screenHeight;
-                if (wxW < 1f) wxW = (float)info.windowWidth;
-                if (wxH < 1f) wxH = (float)info.windowHeight;
-                if (wxW < 1f || wxH < 1f || info.safeArea == null) return false;
-                float sy = Screen.height / wxH;
-                top = (float)info.safeArea.top * sy;
-                bottom = Mathf.Max(0f, wxH - (float)info.safeArea.bottom) * sy;
-
-                var rect = WX.GetMenuButtonBoundingClientRect();
-                float menuBottom = rect != null ? (float)rect.bottom : 0f;
-                if (menuBottom > 0f)
-                    top = Mathf.Max(top, (menuBottom + 10f) * sy);
-                else if (top > 0.5f)
-                    top = Mathf.Max(top, 92f * sy);
-                return top > 0.5f || bottom > 0.5f;
-            }
-            catch (Exception) { return false; }
-#else
             var wx = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX");
             if (wx == null) return false;
             var get = wx.GetMethod("GetWindowInfo", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
@@ -245,12 +212,11 @@ namespace Liangshan
                 try
                 {
                     float menuBottom = Number(menu.Invoke(null, null), "bottom");
-                    if (menuBottom > 0f) top = Mathf.Max(top, (menuBottom + 10f) * sy);
+                    if (menuBottom > 0f) top = Mathf.Max(top, (menuBottom + 6f) * sy);
                 }
                 catch (Exception) { }
             }
             return top > 0.5f || bottom > 0.5f;
-#endif
         }
 
         static object Member(object o, string name)
@@ -282,17 +248,55 @@ namespace Liangshan
             return rt;
         }
 
+        /// <summary>工作室高定 9-Slice 雕金珐琅胶囊 6 大语义色系（见 minigame-ui-ux luxury-9slice-pill-standard）。</summary>
+        public enum PillStyle { Obsidian, Gold, Crimson, Jade, Azure, Ivory }
+
         public static Image Box(Transform parent, Vector2 size, Vector2 pos, Color c, Sprite sprite = null, string name = "box")
         {
             var rt = Rect(parent, name);
             rt.sizeDelta = size;
             rt.anchoredPosition = pos;
             var img = rt.gameObject.AddComponent<Image>();
-            img.sprite = sprite ?? Art.Rounded;
+            var sp = sprite ?? Art.Rounded;
+            // 极细分割线/进度条（h <= 14）自动走紧凑扁框，避免把雕花端帽挤入细线；正常胶囊自动按高度等比缩放 9-Slice 端帽。
+            if (sprite != null && sprite == Art.Pill)
+            {
+                if (size.y <= 14f) sp = Art.HpBarRect;
+                else img.pixelsPerUnitMultiplier = Mathf.Clamp(sp.rect.height / Mathf.Max(14f, size.y), 0.5f, 4f);
+            }
+            img.sprite = sp;
             img.type = img.sprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
             img.color = c;
             img.raycastTarget = false;
             return img;
+        }
+
+        /// <summary>高定手绘雕金珐琅 9-Slice 胶囊/铭牌（按高度自动等比缩放 48px 雕花端帽，任意宽度零变形零接缝）。</summary>
+        public static Image Pill(Transform parent, Vector2 size, Vector2 pos, PillStyle style, string name = "pill", Color? tint = null)
+        {
+            string skin;
+            switch (style)
+            {
+                case PillStyle.Gold: skin = "pill_gold"; break;
+                case PillStyle.Crimson: skin = "pill_crimson"; break;
+                case PillStyle.Jade: skin = "pill_jade"; break;
+                case PillStyle.Azure: skin = "pill_azure"; break;
+                case PillStyle.Ivory: skin = "pill_ivory"; break;
+                default: skin = "pill_obsidian"; break;
+            }
+            return Skin(parent, skin, size, pos, -1f, tint ?? Color.white, name);
+        }
+
+        /// <summary>按语义主色自动匹配最契合的高定雕金珐琅胶囊样式。</summary>
+        public static PillStyle PillStyleFor(Color c)
+        {
+            Color.RGBToHSV(c, out float h, out float s, out float v);
+            if (v < 0.36f) return PillStyle.Obsidian;
+            if (s < 0.22f) return v > 0.72f ? PillStyle.Ivory : PillStyle.Obsidian;
+            if (h < 0.05f || h > 0.88f) return PillStyle.Crimson;
+            if (h < 0.19f) return PillStyle.Gold;
+            if (h < 0.48f) return PillStyle.Jade;
+            return PillStyle.Azure;
         }
 
         public static Image Icon(Transform parent, string art, float size, Vector2 pos, string name = "icon")
@@ -330,28 +334,6 @@ namespace Liangshan
         {
             var t = Label(parent, s, size, c, pos, box, align, Fonts.Heavy, name);
             Stroke(t, edge, thick);
-            return t;
-        }
-
-        /// <summary>强制单行显示：永不换行压盖下方控件；超出框宽时按真实字宽自动收字号（下限 minSize）。</summary>
-        public static Text SingleLine(Text t, int minSize = 15)
-        {
-            if (t == null) return null;
-            t.resizeTextForBestFit = false;
-            t.horizontalOverflow = HorizontalWrapMode.Overflow;
-            t.verticalOverflow = VerticalWrapMode.Overflow;
-            float maxW = t.rectTransform.sizeDelta.x;
-            if (maxW <= 4f || string.IsNullOrEmpty(t.text)) return t;
-            float pw = t.preferredWidth;
-            if (pw > maxW && t.fontSize > minSize)
-            {
-                int target = Mathf.Max(minSize, Mathf.FloorToInt(t.fontSize * (maxW / pw)));
-                t.fontSize = target;
-                while (t.preferredWidth > maxW && t.fontSize > minSize)
-                    t.fontSize--;
-                var cs = t.GetComponent<CrispStroke>();
-                if (cs) cs.Radius = Mathf.Clamp(cs.Radius, 0.95f, Mathf.Min(3.4f, t.fontSize * 0.068f));
-            }
             return t;
         }
 
@@ -393,8 +375,30 @@ namespace Liangshan
             b.onClick.AddListener(() =>
             {
                 if (sound) Sfx.Play(Snd.Tap);
-                onClick?.Invoke();
+                if (onClick == null) return;
+                try
+                {
+                    onClick();
+                }
+                catch (Exception e)
+                {
+                    string btnName = g ? g.gameObject.name : "destroyed";
+                    Analytics.ReportCaughtException("Ui.Tap:" + btnName, e);
+                }
             });
+        }
+
+        /// <summary>
+        /// 安全延迟销毁旧 UI 节点（避免在 Button.onClick / WebGL IL2CPP 回调链里同步 DestroyImmediate 触发空引用崩溃）。
+        /// 立刻改名并隐藏，确保同帧重建同名弹窗时 Find() 精准命中新节点且不拦截点击。
+        /// </summary>
+        public static void Discard(Transform old)
+        {
+            if (!old) return;
+            var go = old.gameObject;
+            go.name += "_discarded";
+            go.SetActive(false);
+            UnityEngine.Object.Destroy(go);
         }
 
         /// <summary>手绘九宫格皮肤（Art/ui）。scale 是边框显示倍数，≤0 时按高度贴合，横条和按钮用。</summary>
@@ -407,7 +411,29 @@ namespace Liangshan
             return img;
         }
 
-        /// <summary>按面色挑最匹配的 04 切角铆钉战术标签皮肤（橙/翠绿/冰蓝/霓虹紫/赤金/亮金/石板灰 7 色）。</summary>
+        /// <summary>按面色挑最匹配的高清 3D 亮泽圆角按钮皮肤（含金/天蓝/青玉/翠绿/星愿紫/暖橙/朱红/石板灰 8 色）。</summary>
+        public static Text SingleLine(Text t, int minSize = 15)
+        {
+            if (t == null) return null;
+            t.resizeTextForBestFit = false;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            float maxW = t.rectTransform.sizeDelta.x;
+            if (maxW <= 4f || string.IsNullOrEmpty(t.text)) return t;
+            float pw = t.preferredWidth;
+            if (pw > maxW && t.fontSize > minSize)
+            {
+                int target = Mathf.Max(minSize, Mathf.FloorToInt(t.fontSize * (maxW / pw)));
+                t.fontSize = target;
+                while (t.preferredWidth > maxW && t.fontSize > minSize)
+                    t.fontSize--;
+                var cs = t.GetComponent<CrispStroke>();
+                if (cs) cs.Radius = Mathf.Clamp(cs.Radius, 0.95f, Mathf.Min(3.4f, t.fontSize * 0.068f));
+            }
+            return t;
+        }
+
+
         public static string TagSkin(Color c)
         {
             Color.RGBToHSV(c, out float h, out float s, out _);
@@ -474,7 +500,7 @@ namespace Liangshan
             return ic;
         }
 
-        /// <summary>按面色挑最匹配的高清 3D 亮泽圆角按钮皮肤（含金/天蓝/青玉/翠绿/星愿紫/暖橙/朱红/石板灰 8 色）。</summary>
+
         public static string BtnSkin(Color c)
         {
             Color.RGBToHSV(c, out float h, out float s, out _);
@@ -492,14 +518,14 @@ namespace Liangshan
         {
             switch (skin)
             {
-                case "btn_gold": return Pal.Hex("4A2404");
-                case "btn_green": return Pal.Hex("063E20");
-                case "btn_teal": return Pal.Hex("06364A");
-                case "btn_blue": return Pal.Hex("082654");
-                case "btn_purple": return Pal.Hex("2C0C5E");
-                case "btn_orange": return Pal.Hex("521804");
-                case "btn_red": return Pal.Hex("4C080E");
-                default: return Pal.Hex("091020");
+                case "btn_gold": return Pal.Hex("5E3606");
+                case "btn_green": return Pal.Hex("124422");
+                case "btn_teal": return Pal.Hex("0E4246");
+                case "btn_blue": return Pal.Hex("143B5E");
+                case "btn_purple": return Pal.Hex("3D1666");
+                case "btn_orange": return Pal.Hex("5C2406");
+                case "btn_red": return Pal.Hex("561016");
+                default: return Pal.Hex("2C3C4C");
             }
         }
 
@@ -526,7 +552,7 @@ namespace Liangshan
             faceImg.raycastTarget = false;
 
             float iconW = icon != null ? Mathf.Min(size.y * 0.62f, 64f) : 0f;
-            Color textCol = fg ?? (skin == "btn_gold" ? Pal.Hex("1E1002") : Color.white);
+            Color textCol = fg ?? (skin == "btn_gold" ? Pal.Hex("542F06") : Color.white);
             float lum = textCol.r * 0.299f + textCol.g * 0.587f + textCol.b * 0.114f;
             float textOffX = icon != null ? iconW * 0.44f : 0f;
             Text label;
@@ -544,7 +570,6 @@ namespace Liangshan
                     stroke, 2.3f, TextAnchor.MiddleCenter, "text");
             }
             label.resizeTextForBestFit = false;
-            if (text == null || !text.Contains("\n")) SingleLine(label, 17);
             if (icon != null)
             {
                 float tw = Mathf.Min(size.x - iconW - 24f, label.preferredWidth);
@@ -555,9 +580,9 @@ namespace Liangshan
             return holder;
         }
 
-        /// <summary>双行主行动按钮（对标《永远的蔚蓝星球》开始挑战/招募/寻宝：上层大字标题，下层同色系干净内嵌消耗槽 + 图标数值，彻底根除脏黑半透明阴影）。</summary>
+        /// <summary>双行主行动按钮（对标《永远的蔚蓝星球》开始挑战/招募/寻宝/扫荡：上层图标+大字标题，下层同色系干净内嵌消耗槽 + 图标数值，彻底根除脏黑半透明阴影）。</summary>
         public static RectTransform SubBtn(Transform parent, string title, string subIcon, string subText, Vector2 size, Vector2 pos,
-            Color face, Action onClick, int titleSize = 42, int subSize = 25, bool ornateStart = false)
+            Color face, Action onClick, int titleSize = 42, int subSize = 25, bool ornateStart = false, string titleIcon = null)
         {
             var holder = Rect(parent, ornateStart ? "start" : "subBtn");
             holder.sizeDelta = size;
@@ -579,39 +604,39 @@ namespace Liangshan
 
             bool goldFace = baseSkin == "btn_gold";
             float titleY = size.y * 0.20f;
+            float tIconSz = titleIcon != null ? Mathf.Clamp(titleSize * 1.15f, 30f, 48f) : 0f;
+            float tOffX = titleIcon != null ? tIconSz * 0.52f : 0f;
             Text lbl;
             if (ornateStart)
             {
                 lbl = GradOutlined(body, title, titleSize, Pal.Hex("FFF6D4"), Pal.Hex("FFE08A"),
-                    new Vector2(0, titleY), new Vector2(size.x - 40f, size.y * 0.54f), Pal.Hex("8A4E12"), 4.2f);
-            }
-            else if (goldFace)
-
-            {
-                lbl = GradOutlined(body, title, titleSize, Color.white, Pal.Hex("FFE268"),
-                    new Vector2(0, titleY), new Vector2(size.x - 40f, size.y * 0.54f), Pal.Hex("4A1C04"), 4.2f);
+                    new Vector2(tOffX, titleY), new Vector2(size.x - 40f, size.y * 0.54f), Pal.Hex("8A4E12"), 4.2f);
             }
             else if (goldFace)
             {
-                lbl = Label(body, title, titleSize, Pal.Hex("1E1002"), new Vector2(0, titleY), new Vector2(size.x - 40f, size.y * 0.54f),
+                lbl = Label(body, title, titleSize, Pal.Hex("542F06"), new Vector2(tOffX, titleY), new Vector2(size.x - 40f, size.y * 0.54f),
                     TextAnchor.MiddleCenter, Fonts.Heavy, "text");
                 var sheen = lbl.gameObject.AddComponent<Shadow>();
-                sheen.effectColor = new Color(1f, 0.96f, 0.78f, 0.68f);
+                sheen.effectColor = new Color(1f, 0.98f, 0.88f, 0.68f);
                 sheen.effectDistance = new Vector2(0f, -1.5f);
             }
             else
             {
-                lbl = Outlined(body, title, titleSize, Color.white, new Vector2(0, titleY), new Vector2(size.x - 40f, size.y * 0.54f),
+                lbl = Outlined(body, title, titleSize, Color.white, new Vector2(tOffX, titleY), new Vector2(size.x - 40f, size.y * 0.54f),
                     stroke, 2.5f, TextAnchor.MiddleCenter, "text");
             }
             lbl.resizeTextForBestFit = false;
-            if (title == null || !title.Contains("\n")) SingleLine(lbl, 20);
+            if (titleIcon != null)
+            {
+                float ttw = Mathf.Min(size.x - tIconSz - 36f, lbl.preferredWidth);
+                Icon(body, titleIcon, tIconSz, new Vector2(tOffX - ttw * 0.5f - tIconSz * 0.54f, titleY + 1f), "titleIcon");
+            }
 
             // 下半部干净同色系内嵌凹槽（0% 脏黑阴影）
             float wellH = Mathf.Clamp(size.y * 0.31f, 34f, 44f);
             float wellY = -size.y * 0.24f;
             var dummy = Outlined(body, subText, subSize, Color.white, Vector2.zero, new Vector2(size.x - 32f, wellH), stroke, 2.0f, TextAnchor.MiddleCenter, "costText");
-            SingleLine(dummy, 15);
+            dummy.resizeTextForBestFit = false;
             float tw = dummy.preferredWidth;
             float icSz = subIcon != null ? wellH * 0.92f : 0f;
             float contentW = tw + (subIcon != null ? icSz + 8f : 0f);
@@ -719,16 +744,16 @@ namespace Liangshan
                 warm = !grey && h >= 0.04f && h <= 0.17f;
             }
             string skin = grey ? "banner_grey" : warm ? "banner_warm" : "banner";
-            Color stroke = grey ? Pal.Hex("0B1424") : warm ? Pal.Hex("381208") : Pal.Hex("07182E");
-            Color botCol = grey ? Pal.Hex("DCE8F6") : warm ? Pal.Hex("FFE478") : Pal.Hex("A8F4FF");
+            Color stroke = grey ? Pal.Hex("2C3A48") : warm ? Pal.Hex("5E3408") : Pal.Hex("1D3C56");
+            Color botCol = grey ? Pal.Hex("E8F0F8") : warm ? Pal.Hex("FFEFA8") : Pal.Hex("E6F6FF");
 
             float rw = Mathf.Clamp(width, 380f, 640f);
             var holder = Rect(parent, "ribbon");
             holder.anchoredPosition = pos;
             holder.sizeDelta = new Vector2(rw, 118);
             Skin(holder, skin, new Vector2(rw + 136f, 128f), new Vector2(0, -4f), -1f, null, "face");
-            int fsz = s != null && s.Length >= 10 ? 36 : s != null && s.Length >= 8 ? 40 : s != null && s.Length >= 6 ? 45 : 50;
-            SingleLine(GradOutlined(holder, s, fsz, Color.white, botCol, new Vector2(0, 7f), new Vector2(rw - 24f, 88f), stroke, 3.0f), 26);
+            int fsz = s != null && s.Length >= 8 ? 42 : s != null && s.Length >= 6 ? 46 : 50;
+            GradOutlined(holder, s, fsz, Color.white, botCol, new Vector2(0, 7f), new Vector2(rw - 24f, 88f), stroke, 3.0f);
             return holder;
         }
 
@@ -738,7 +763,7 @@ namespace Liangshan
         public static void Hint(Transform anchor, string title, string body)
         {
             var old = Root.Find("hint");
-            if (old) UnityEngine.Object.DestroyImmediate(old.gameObject);
+            if (old) Discard(old);
             var root = Rect(Root, "hint");
             root.anchorMin = Vector2.zero;
             root.anchorMax = Vector2.one;
@@ -788,13 +813,13 @@ namespace Liangshan
             if (titled)
             {
                 float titleY = th * 0.5f - padT - titleH * 0.5f;
-                Label(card, title, 40, Pal.Hex("FFC83D"), new Vector2(0, titleY), new Vector2(inner, titleH), TextAnchor.MiddleCenter, Fonts.Heavy, "title");
+                Label(card, title, 40, Color.white, new Vector2(0, titleY), new Vector2(inner, titleH), TextAnchor.MiddleCenter, Fonts.Heavy, "title");
                 float ruleY = titleY - titleH * 0.5f - 16f;
-                var rule = Box(card, new Vector2(tw - 64f, 2f), new Vector2(0, ruleY), Pal.Hex("00E5FF"), Art.White, "rule");
-                rule.color = Pal.Hex("00E5FF").A(0.45f);
+                var rule = Box(card, new Vector2(tw - 64f, 2f), new Vector2(0, ruleY), Pal.Hex("D7E6F4"), Art.White, "rule");
+                rule.color = Pal.Hex("D7E6F4").A(0.72f);
                 bodyTop = ruleY - 26f;
             }
-            var bodyText = Label(card, shown, 32, Pal.Hex("EAF2FF"), new Vector2(0, bodyTop - bodyH * 0.5f), new Vector2(inner, bodyH),
+            var bodyText = Label(card, shown, 32, Pal.Hex("E7F1FA"), new Vector2(0, bodyTop - bodyH * 0.5f), new Vector2(inner, bodyH),
                 TextAnchor.MiddleCenter, Fonts.Heavy, "text");
             bodyText.lineSpacing = 1.15f;
             root.SetAsLastSibling();
@@ -840,7 +865,7 @@ namespace Liangshan
         public static void SkillCard(Transform anchor, string icon, int rarity, bool locked, string name, string tag, Color tagColor, string cd, string body, string foot)
         {
             var old = Root.Find("hint");
-            if (old) UnityEngine.Object.DestroyImmediate(old.gameObject);
+            if (old) Discard(old);
             var root = Rect(Root, "hint");
             root.anchorMin = Vector2.zero;
             root.anchorMax = Vector2.one;
@@ -898,12 +923,16 @@ namespace Liangshan
                 Pal.Hex("0C1622"), 2.0f, TextAnchor.MiddleLeft, "name");
             if (!string.IsNullOrEmpty(tag))
             {
-                float tagW = Mathf.Max(92f, 22f * tag.Length + 42f);
-                TagChip(card, tag, new Vector2(tagW, 36f), new Vector2(textLeft + tagW * 0.5f, headerY - 23f), tagColor, 19, "tag");
+                float tagW = Mathf.Max(88f, 22f * tag.Length + 44f);
+                var pill = Pill(card, new Vector2(tagW, 36f), new Vector2(textLeft + tagW * 0.5f, headerY - 23f), PillStyleFor(tagColor), "tag");
+                pill.raycastTarget = false;
+                var tagText = Outlined(pill.transform, tag, 19, Color.white, new Vector2(0, 1f), new Vector2(tagW - 14f, 34f),
+                    Pal.Ink.A(0.72f), 1.5f, TextAnchor.MiddleCenter, "tagText");
+                tagText.raycastTarget = false;
             }
             if (hasCd)
             {
-                var cdText = Label(card, "冷却：<color=#FFC83D>" + cd + "</color>", 23, Pal.Hex("C5D4E4"),
+                var cdText = Label(card, "冷却：<color=#FF9A2E>" + cd + "</color>", 23, Pal.Hex("C5D4E4"),
                     new Vector2(tw * 0.5f - padX - cdRaw * 0.5f, headerY + 23f), new Vector2(cdRaw + 10f, 38f), TextAnchor.MiddleRight, Fonts.Heavy, "cd");
                 cdText.raycastTarget = false;
             }
@@ -967,7 +996,6 @@ namespace Liangshan
         }
 
         /// <summary>按实际字宽排到 maxWidth 再断行。百分数、次数整段不拆；闭括号和句读不掉到行首，开括号不留在行尾。</summary>
-
         static string FlowText(Transform host, string s, int size, Font font, float maxWidth)
         {
             if (string.IsNullOrEmpty(s)) return "";
@@ -987,7 +1015,6 @@ namespace Liangshan
 
             float limit = Mathf.Max(fallback, maxWidth - 4f);
             var ranges = new List<(int a, int b)>(n);
-
             int at = 0;
             foreach (System.Text.RegularExpressions.Match m in FlowAtom.Matches(s))
             {
@@ -997,7 +1024,6 @@ namespace Liangshan
                     at++;
                 }
                 ranges.Add((m.Index, m.Index + m.Length));
-
                 at = m.Index + m.Length;
             }
             while (at < n)
@@ -1073,10 +1099,9 @@ namespace Liangshan
         static bool HangSoft(string s, int a, int b) => b == a + 1 && "，。、；：！？）】》".IndexOf(s[a]) >= 0;
 
         static string TintNums(string s) =>
-            System.Text.RegularExpressions.Regex.Replace(s ?? "", @"[+\-×]?\d+(?:\.\d+)?(?:%|s|秒)?", m => "<color=#FFC83D>" + m.Value + "</color>");
+            System.Text.RegularExpressions.Regex.Replace(s ?? "", @"[+\-×]?\d+(?:\.\d+)?(?:%|s|秒)?", m => "<color=#FF9A2E>" + m.Value + "</color>");
 
-
-        /// <summary>可升级角标：好汉升级原来那枚翠绿单箭头，朝上，颜色画在图里。</summary>
+        /// <summary>可升级角标：乡亲升级原来那枚翠绿单箭头，朝上，颜色画在图里。</summary>
         public static Image UpgradeMark(Transform parent, float size, Vector2 pos, string name = "up")
         {
             var img = Box(parent, Vector2.one * size, pos, Color.white, Art.UpArrow, name);
@@ -1095,24 +1120,41 @@ namespace Liangshan
 
         public static void Toast(string s, float y = 0, Color? bg = null)
         {
-            int len = Mathf.Max(6, s.Length);
-            var size = new Vector2(Mathf.Min(980, len * 44 + 120), 100);
+            if (Root == null) return;
+            for (int i = Root.childCount - 1; i >= 0; i--)
+                if (Root.GetChild(i).name == "toast") UnityEngine.Object.Destroy(Root.GetChild(i).gameObject);
+
+            const int fontSz = 34;
+            const float maxInnerW = 840f;
+            string raw = s ?? "";
+            bool hasRich = raw.IndexOf("<color=", StringComparison.OrdinalIgnoreCase) >= 0;
+            string clean = hasRich ? raw : FormatCjkBody(raw);
+            string wrapped = hasRich ? raw : FlowText(Root, clean, fontSz, Fonts.Heavy, maxInnerW);
+            float measuredW = hasRich ? Mathf.Min(maxInnerW, raw.Length * 36f) : WidestLine(Root, wrapped, fontSz, Fonts.Heavy);
+            int lines = 1;
+            for (int i = 0; i < wrapped.Length; i++) if (wrapped[i] == '\n') lines++;
+
+            float pw = Mathf.Clamp(measuredW + 104f, 320f, 940f);
+            float ph = lines > 1 ? 56f + lines * 44f : 88f;
+            var size = new Vector2(pw, ph);
             Image plate;
             Color ink;
             if (bg.HasValue)
             {
-                plate = Skin(Root, "h_plaque", size, new Vector2(0, y), -1f, Color.Lerp(Color.white, bg.Value, 0.35f), "toast");
-                ink = Pal.Hex("EAF2FF");
+                plate = Pill(Root, size, new Vector2(0, y), PillStyleFor(bg.Value), "toast");
+                ink = PillStyleFor(bg.Value) == PillStyle.Gold || PillStyleFor(bg.Value) == PillStyle.Ivory ? Pal.Hex("4A2806") : Pal.Cream;
             }
             else
             {
-                plate = Skin(Root, "h_plaque", size, new Vector2(0, y), -1f, null, "toast");
-                ink = Pal.Hex("EAF2FF");
+                plate = Pill(Root, size, new Vector2(0, y), PillStyle.Obsidian, "toast");
+                ink = Pal.Cream;
             }
-            Label(plate.transform, s, 42, ink, Vector2.zero, new Vector2(960, 96));
+            string shown = hasRich || bg.HasValue ? wrapped : TintNums(wrapped);
+            var lbl = Label(plate.transform, shown, fontSz, ink, Vector2.zero, new Vector2(pw - 64f, ph - 16f), TextAnchor.MiddleCenter, Fonts.Heavy);
+            lbl.lineSpacing = 1.08f;
             plate.transform.SetAsLastSibling();
             Tween.Pop(plate.transform, 0.22f);
-            Tween.Run(plate, 1.5f, k => { }, () => UnityEngine.Object.Destroy(plate.gameObject));
+            Tween.Run(plate, 1.8f, k => { }, () => { if (plate) UnityEngine.Object.Destroy(plate.gameObject); });
         }
 
         public static bool PointerOverUi()
@@ -1127,8 +1169,10 @@ namespace Liangshan
 
         public static string Num(float v)
         {
-            if (v >= 1000000) return (v / 1000000f).ToString(v >= 10000000 ? "0" : "0.#") + "M";
-            if (v >= 1000) return (v / 1000f).ToString(v >= 10000 ? "0" : "0.#") + "K";
+            if (v >= 1e12f) return (v / 1e12f).ToString(v >= 1e13f ? "0" : "0.#") + "T";
+            if (v >= 1e9f) return (v / 1e9f).ToString(v >= 1e10f ? "0" : "0.#") + "B";
+            if (v >= 1000000f) return (v / 1000000f).ToString(v >= 10000000f ? "0" : "0.#") + "M";
+            if (v >= 1000f) return (v / 1000f).ToString(v >= 10000f ? "0" : "0.#") + "K";
             return ((int)v).ToString();
         }
     }
@@ -1142,6 +1186,7 @@ namespace Liangshan
             public float T, Dur, Delay;
             public Action Done;
             public UnityEngine.Object Owner;
+            public string OwnerName;
         }
 
         static Tween _i;
@@ -1151,9 +1196,25 @@ namespace Liangshan
         public static void Init(GameObject host) { if (_i == null) _i = host.AddComponent<Tween>(); }
 
         public static void Run(UnityEngine.Object owner, float dur, Action<float> step, Action done = null, float delay = 0)
-            => _i._add.Add(new Job { Owner = owner, Dur = Mathf.Max(0.0001f, dur), Delay = delay, Done = done, Step = step });
+        {
+            if (_i == null || owner == null || step == null) return;
+            _i._add.Add(new Job
+            {
+                Owner = owner,
+                OwnerName = owner.name,
+                Dur = Mathf.Max(0.0001f, dur),
+                Delay = delay,
+                Done = done,
+                Step = step
+            });
+        }
 
-        void LateUpdate() => Ui.FlushDirtyFonts();
+        static bool IsAlive(UnityEngine.Object o)
+        {
+            if (o == null) return false;
+            if (o is Component c && (c == null || c.gameObject == null)) return false;
+            return true;
+        }
 
         void Update()
         {
@@ -1162,7 +1223,7 @@ namespace Liangshan
             for (int i = _jobs.Count - 1; i >= 0; i--)
             {
                 var j = _jobs[i];
-                if (j.Owner == null) { _jobs.RemoveAt(i); continue; }
+                if (!IsAlive(j.Owner)) { _jobs.RemoveAt(i); continue; }
                 if (j.Delay > 0) { j.Delay -= dt; continue; }
                 j.T += dt;
                 float k = Mathf.Clamp01(j.T / j.Dur);
@@ -1173,13 +1234,14 @@ namespace Liangshan
                 catch (Exception e)
                 {
                     _jobs.RemoveAt(i);
-                    Debug.LogException(e);
+                    Analytics.ReportCaughtException("Tween.Step:" + j.OwnerName, e);
                     continue;
                 }
                 if (k < 1f) continue;
                 _jobs.RemoveAt(i);
+                if (!IsAlive(j.Owner)) continue;
                 try { j.Done?.Invoke(); }
-                catch (Exception e) { Debug.LogException(e); }
+                catch (Exception e) { Analytics.ReportCaughtException("Tween.Done:" + j.OwnerName, e); }
             }
         }
 
@@ -1190,9 +1252,10 @@ namespace Liangshan
 
         public static void Pop(Transform t, float dur = 0.3f, float delay = 0)
         {
+            if (t == null) return;
             var target = t.localScale == Vector3.zero ? Vector3.one : t.localScale;
             t.localScale = Vector3.zero;
-            Run(t, dur, k => t.localScale = target * OutBack(k), null, delay);
+            Run(t, dur, k => { if (t) t.localScale = target * OutBack(k); }, null, delay);
         }
 
         static readonly HashSet<Transform> Punching = new HashSet<Transform>();
@@ -1204,7 +1267,7 @@ namespace Liangshan
         {
             if (t == null || !Punching.Add(t)) return;
             var baseScale = t.localScale;
-            Run(t, dur, k => t.localScale = baseScale * (1f + Mathf.Sin(k * Mathf.PI) * amount), () =>
+            Run(t, dur, k => { if (t) t.localScale = baseScale * (1f + Mathf.Sin(k * Mathf.PI) * amount); }, () =>
             {
                 Punching.Remove(t);
                 if (t) t.localScale = baseScale;
@@ -1213,8 +1276,9 @@ namespace Liangshan
 
         public static void Fade(CanvasGroup g, float from, float to, float dur, Action done = null, float delay = 0)
         {
+            if (g == null) return;
             g.alpha = from;
-            Run(g, dur, k => g.alpha = Mathf.Lerp(from, to, k), done, delay);
+            Run(g, dur, k => { if (g) g.alpha = Mathf.Lerp(from, to, k); }, done, delay);
         }
     }
 

@@ -68,18 +68,19 @@ namespace Liangshan
             WorldFx.Create(transform, _floatLayer, _cam.transform);
 
             Profile.Load();
+            WxProfile.EnsureLaunchScene();
             ArtPack.Init(gameObject);
             ArtPack.Ensure(HomeArt());
-            Sfx.On = Profile.S.Sound == 1;
-            Sfx.Music = Profile.S.Music == 1;
+            Sfx.SyncFromSave(Profile.S);
             if (_shots != null) StartCoroutine(SelfCheck());
             else if (Application.isBatchMode) ShowHome();
             else
             {
                 CloudSync.Imported += OnCloudImported;
-                // 微信上封面就是这张启动图。主界面画出来再揭，云存档最多再等 6 秒，到点也揭。
+                // 工作室统一启动标准 v2.0：微信与 Unity 共用同一 1080×1920 合成底图与进度槽；
+                // 首帧立刻落屏 Unity 统一 Loading 屏（微信端从 86% 接力），再揭微信原生封面实现 0 闪烁无缝衔接。
                 if (LoadingScreen.InWeChat) LoadingScreen.SuppressAutoHide();
-                var loading = LoadingScreen.InWeChat ? null : LoadingScreen.Open();
+                var loading = LoadingScreen.Open(true);
                 if (DouyinBridge.IsDouyin) LoadingScreen.HideWeChatCover();
                 CloudSync.Startup(() => _cloudReady = true);
                 StartCoroutine(FinishBoot(loading));
@@ -90,24 +91,43 @@ namespace Liangshan
 
         IEnumerator FinishBoot(LoadingScreen loading)
         {
-            float until = Time.realtimeSinceStartup + 6.5f;
-            while (!_cloudReady && Time.realtimeSinceStartup < until) yield return null;
-            if (!LoadingScreen.InWeChat && loading != null) yield return loading.WaitMin();
-            try { ShowHome(); }
-            catch (Exception e) { Debug.LogException(e); }
             if (LoadingScreen.InWeChat)
             {
                 yield return null;
-                yield return null;
                 LoadingScreen.HideWeChatCover();
-                yield break;
+                Analytics.BootMilestone("loading_handoff");
             }
+            float until = Time.realtimeSinceStartup + 6.5f;
+            while (!_cloudReady && Time.realtimeSinceStartup < until) yield return null;
+            if (loading != null) yield return loading.WaitMin();
+            try
+            {
+                if (Meta.ShouldAutoStartFirstBattle(Profile.S))
+                    StartLevel(1);
+                else
+                    ShowHome();
+                Analytics.BootMilestone("home_ready");
+            }
+            catch (Exception e) { Debug.LogException(e); }
+            if (LoadingScreen.InWeChat) WxProfile.InstallShare();
             if (loading != null)
             {
-                loading.SetFill(1f);
+                loading.SetFill(1f, "开始游戏");
                 loading.BringToFront();
-                yield return new WaitForSecondsRealtime(0.12f);
+                yield return new WaitForSecondsRealtime(0.10f);
                 yield return loading.FadeOut();
+            }
+            if (LoadingScreen.InWeChat)
+            {
+                LoadingScreen.HideWeChatCover();
+                yield return null;
+                // 进游戏即按微信合规要求拉起官方隐私保护指引弹窗（已同意过的玩家微信静默秒过不打扰）；
+                // 战斗首关自动进入时先暂停，等隐私弹窗关闭后恢复，避免玩家看弹窗期间受击。
+                float prevScale = Time.timeScale;
+                bool pausedForPrivacy = _battle != null && prevScale > 0f;
+                if (pausedForPrivacy) Time.timeScale = 0f;
+                yield return WxProfile.EnsurePrivacyRoutine(true, null);
+                if (pausedForPrivacy && _battle != null) Time.timeScale = prevScale;
             }
         }
 
@@ -116,8 +136,7 @@ namespace Liangshan
         /// <summary>局中被云端覆盖不打断，回首页时自然用新档。</summary>
         void OnCloudImported()
         {
-            Sfx.On = Profile.S.Sound == 1;
-            Sfx.Music = Profile.S.Music == 1;
+            Sfx.SyncFromSave(Profile.S);
             if (_home) ShowHome(_home.Tab);
         }
 
@@ -199,22 +218,63 @@ namespace Liangshan
 
         public HomeScreen Home => _home;
 
-        /// <summary>首通解锁的新好汉：回到主页后全屏揭晓一次。</summary>
+        /// <summary>首通解锁的新乡亲：回到主页后全屏揭晓一次。</summary>
         HeroId? _pendingReveal;
+        /// <summary>登录集中展示「巡村奖励」与「七日迎新登录礼」：每次启动会话各最多自动弹出一次，零叠窗。</summary>
+        static bool _loginPatrolShown;
+        static bool _loginWelcomeShown;
 
         public void ShowHome(int tab = 2)
         {
             Clear();
             _home = HomeScreen.Create(tab);
+            PowerBanner.Attach(_floatLayer);
             Sfx.PlayMusic(Bgm.Menu);
-            RankService.TrySilentSyncWeChatProfile();
             RankService.SubmitIfChanged();
             GameClubWatcher.EnsureBackgroundHook();
             if (_pendingReveal.HasValue && _autoSkill < 0)
             {
                 var h = _pendingReveal.Value;
                 var home = _home;
-                Tween.Run(home, 0.35f, k => { }, () => MetaFx.HeroReveal(home.Layer, h));
+                Tween.Run(home, 0.35f, k => { }, () =>
+                {
+                    if (home && home == _home && home.Layer != null) MetaFx.HeroReveal(home.Layer, h);
+                });
+            }
+            else if (!_loginWelcomeShown && _shots == null && !Application.isBatchMode && _autoSkill < 0
+                && (!Meta.InCoreGuide(Profile.S) || (Meta.DayNo(Profile.S, Profile.Today) >= 2 && (Profile.S.Cleared >= 1 || Profile.S.Battles >= 1)))
+                && tab == HomeScreen.TabBattle && Meta.ShouldShowLoginGiftPopup(Profile.S, Profile.Today))
+            {
+                _loginWelcomeShown = true;
+                var home = _home;
+                Tween.Run(home, 0.25f, k => { }, () =>
+                {
+                    if (home && home == _home && home.Layer != null && !MetaUi.IsOpen(home.Layer, "login_welcome"))
+                        MetaUi.LoginWelcome(home.Layer);
+                });
+            }
+            else if (!_loginPatrolShown && _shots == null && !Application.isBatchMode && _autoSkill < 0
+                && !Meta.InCoreGuide(Profile.S)
+                && tab == HomeScreen.TabBattle && Meta.ShouldShowLoginPatrol(Profile.S, Profile.Now))
+            {
+                _loginPatrolShown = true;
+                var home = _home;
+                Tween.Run(home, 0.25f, k => { }, () =>
+                {
+                    if (home && home == _home && home.Layer != null && !MetaUi.IsOpen(home.Layer, "idle"))
+                        MetaUi.Idle(home.Layer);
+                });
+            }
+            else if (_shots == null && !Application.isBatchMode && _autoSkill < 0
+                && !Meta.InCoreGuide(Profile.S)
+                && tab == HomeScreen.TabBattle && Meta.ShouldShowTomorrowPreview(Profile.S, Profile.Today))
+            {
+                var home = _home;
+                Tween.Run(home, 0.30f, k => { }, () =>
+                {
+                    if (home && home == _home && home.Layer != null && !MetaUi.IsOpen(home.Layer, "tomorrow_preview"))
+                        MetaUi.TomorrowPreview(home.Layer);
+                });
             }
             _pendingReveal = null;
             if (Profile.S.Cleared < Defs.LevelCount)
@@ -236,7 +296,7 @@ namespace Liangshan
             return list;
         }
 
-        /// <summary>一局可能用到的图包：上阵好汉、战场背景、这关会刷的兵和首领精英，外加首领召唤、力士背篓会带出来的兵。</summary>
+        /// <summary>一局可能用到的图包：上阵乡亲、战场背景、这关会刷的兵和首领精英，外加首领召唤、力士背篓会带出来的兵。</summary>
         static List<string> BattleArt(LevelDef st, HeroId[] lineup)
         {
             var list = new List<string> { st.Bg };
@@ -282,29 +342,43 @@ namespace Liangshan
             go();
         }
 
-        public void StartLevel(int no, bool bonus2Star = false)
+        public void StartLevel(int no, bool bonus2Star = false, bool gearTrial = false)
         {
             _bonus2Star = bonus2Star;
-            if (!Play(Defs.Level(Mathf.Min(no, Profile.S.Cleared + 1)))) _bonus2Star = false;
+            _gearTrial = gearTrial;
+            if (!Play(Defs.Level(Mathf.Min(no, Profile.S.Cleared + 1)))) { _bonus2Star = false; _gearTrial = false; }
         }
 
         bool _bonus2Star;
+        bool _gearTrial;
+        bool _guideLv2Debut;
         bool _spentStaminaThisRun;
+        bool _escortRecordOnly;
+        CoopAllySnapshot _coopAlly;
 
         public void StartDaily() => Play(Defs.DailyStage(Profile.S.Cleared, Profile.Today));
 
         public void StartEscort() => Play(Defs.EscortStage(Profile.S.Cleared));
 
-        /// <summary>出征检查体力和次数；不够时弹补给窗或提示，返回 false。</summary>
+        public void StartCoop(CoopAllySnapshot ally)
+        {
+            _coopAlly = ally;
+            if (!Play(Defs.CoopStage(Profile.S.Cleared, ally?.Name ?? "邻村老乡"))) _coopAlly = null;
+        }
+
+        /// <summary>守村检查体力和次数：主线耗体力，训练场演武、外星补给与邻村驰援免体力。</summary>
         public bool Play(LevelDef st)
         {
             var s = Profile.S;
             bool auto = _autoSkill >= 0;
             int maxDaily = Meta.DailyTriesMax + s.AdDailyTries;
             int maxEscort = Meta.EscortTriesMax + s.AdEscortTries;
-            if (st.Mode == StageMode.Daily && s.DailyTries >= maxDaily && !auto) { Ui.Toast("今日比武次数已用完", 200); return false; }
-            if (st.Mode == StageMode.Escort && s.EscortTries >= maxEscort && !auto) { Ui.Toast("今日拦截次数已用完", 200); return false; }
-            if (!auto && !Meta.Spend(s, Cur.Stamina, Meta.BattleStamina))
+            if (st.Mode == StageMode.Daily && s.DailyTries >= maxDaily && !auto) { Ui.Toast("今日挑战次数已用完", 200); return false; }
+            if (st.Mode == StageMode.Coop && Meta.CoopTriesLeft(s) <= 0 && !auto) { Ui.Toast("今日邻村驰援次数已用完", 200); return false; }
+            if (st.Mode != StageMode.Coop) _coopAlly = null;
+            bool freeFirstGuide = st.Mode == StageMode.Main && st.No == 1 && s.Cleared == 0 && s.Battles == 0 && s.GuideStage == Meta.GuideNone;
+            bool needStamina = st.Mode == StageMode.Main && !freeFirstGuide;
+            if (!auto && needStamina && !Meta.Spend(s, Cur.Stamina, Meta.BattleStamina))
             {
                 if (_home) MetaUi.StaminaShop(_home.Layer);
                 else
@@ -314,16 +388,38 @@ namespace Liangshan
                 }
                 return false;
             }
-            _spentStaminaThisRun = !auto;
-            if (st.Mode == StageMode.Daily) s.DailyTries++;
-            if (st.Mode == StageMode.Escort) s.EscortTries++;
+            _spentStaminaThisRun = !auto && needStamina;
+            _escortRecordOnly = false;
+            if (st.Mode == StageMode.Main && st.No >= 2 && s.GuideStage >= Meta.GuideTotemDone && s.GuideStage < Meta.GuideLoopDone)
+            {
+                s.GuideStage = Meta.GuideLoopDone;
+                s.TutorialDone = 1;
+                _guideLv2Debut = true;
+                Analytics.GuideStep("guide_loop_complete_lv2", s.GuideStage);
+            }
+            if (st.Mode == StageMode.Main) GuideCtrl.OnEnterMainBattle(s);
+            if (st.Mode == StageMode.Daily)
+            {
+                s.DailyTries++;
+                if (!Meta.HasGuideFlag(s, Meta.GF_FortUnlock)) Meta.SetGuideFlag(s, Meta.GF_FortUnlock);
+            }
+            if (st.Mode == StageMode.Escort)
+            {
+                if (s.EscortTries < maxEscort) s.EscortTries++;
+                else _escortRecordOnly = !auto;
+                if (!Meta.HasGuideFlag(s, Meta.GF_EscortUnlock)) Meta.SetGuideFlag(s, Meta.GF_EscortUnlock);
+            }
+            if (st.Mode == StageMode.Coop)
+            {
+                if (!auto) s.CoopTries++;
+            }
             if (st.Mode == StageMode.Main) s.Selected = st.No;
             Profile.Save();
             Launch(st);
             return true;
         }
 
-        /// <summary>反痛点：前 2 波且寨墙满血时允许无损撤退，100% 返还本局消耗的 5 点体力（每日最多保护 10 次）。</summary>
+        /// <summary>反痛点：前 2 波且防线满血时允许无损撤退，100% 返还本局消耗的 5 点体力（每日最多保护 10 次）。</summary>
         public bool CanRefundStamina()
         {
             if (!_spentStaminaThisRun || _settled || _battle == null || _battle.B == null) return false;
@@ -364,8 +460,19 @@ namespace Liangshan
             Clear();
             _stage = st;
             _settled = false;
-            var lo = Meta.BuildLoadout(Profile.S);
-            var need = BattleArt(st, lo.Lineup);
+            var lo = Meta.BuildLoadout(Profile.S, null, _gearTrial);
+            if (st.Mode == StageMode.Coop && _coopAlly != null)
+            {
+                Meta.ApplyCoopAllyLoadout(lo, Profile.S, _coopAlly);
+            }
+            var artLineup = lo.Lineup;
+            if (lo.CoopAllyHeroes != null && lo.CoopAllyHeroes.Length > 0)
+            {
+                var merged = new List<HeroId>(lo.Lineup);
+                foreach (var ah in lo.CoopAllyHeroes) if (!merged.Contains(ah)) merged.Add(ah);
+                artLineup = merged.ToArray();
+            }
+            var need = BattleArt(st, artLineup);
             ArtPack.Keep(need);
             WithArt(need, () => Begin(st, lo));
         }
@@ -375,9 +482,22 @@ namespace Liangshan
             var go = new GameObject("Battle");
             go.transform.SetParent(transform, false);
             _battle = go.AddComponent<BattleView>();
-            bool tutorial = _autoSkill < 0 && Profile.S.TutorialDone == 0 && st.Mode == StageMode.Main && st.No == 1;
+            bool tutorial = _autoSkill < 0 && Profile.S.TutorialDone == 0 && Profile.S.GuideStage < Meta.GuideBattleDone
+                && st.Mode == StageMode.Main && st.No == 1;
             _seed = _autoSkill >= 0 ? 20261031 + _autoSkill : Environment.TickCount;
             _battle.Begin(_seed, st, lo, tutorial);
+            if (_guideLv2Debut)
+            {
+                _guideLv2Debut = false;
+                _battle.Hud?.Banner("新阵出击 · 战力飙升！", "检验史诗猛将华木匠、装备强化与神宠徽章的威力吧！", Pal.Gold, "ic_sword", true);
+            }
+            if (_gearTrial)
+            {
+                _gearTrial = false;
+                Profile.S.AdGearTrial++;
+                Profile.Save();
+                _battle.Hud?.Banner("装备试穿已生效", "全身装备临时+1阶 · 金币+60 · 护盾+15%", Pal.Hex("D87B16"), "ic_temper", true);
+            }
             if (_bonus2Star)
             {
                 _bonus2Star = false;
@@ -385,9 +505,9 @@ namespace Liangshan
                 Profile.Save();
                 _battle.B.Coins += 80;
                 _battle.B.Summon(true, 2);
-                // 面板数字只在花钱时往下走，直接加的银两要当场拨上去。
+                // 面板数字只在花钱时往下走，直接加的金币要当场拨上去。
                 _battle.Hud.QueueCoin(80);
-                _battle.Hud.Banner("村委增援已到", "一位乡亲以2星入场，能量币 +80", Pal.Gold, "ic_star", true);
+                _battle.Hud.Banner("援军已到", "一位乡亲以2星入场，金币 +80", Pal.Gold, "ic_star", true);
             }
             if (_autoSkill >= 0)
             {
@@ -396,20 +516,37 @@ namespace Liangshan
             }
             else
             {
+                // v1.0.12 P0-2：仅首关教学期锁 1.0×；教学完成后全关卡永久免费默认 1.5×（绝不在 L2 打回 1.0× 劝退），
+                // 激活 2.0× 极速特权期间沿用玩家上次自选倍速（默认 2.0×）
                 var s = Profile.S;
-                bool fresh = st.Mode == StageMode.Main && st.No > s.Cleared;
-                bool can2 = !fresh && ((st.Mode == StageMode.Main && st.No <= s.Cleared) || s.Speed2Day == Profile.Today);
-                int pref = PlayerPrefs.GetInt("battle_spd", s.Cleared >= 1 || s.Speed15 == 1 ? 1 : 0);
-                _battle.Speed = fresh ? 1f : pref >= 2 && can2 ? 2f : pref >= 1 && (s.Cleared >= 1 || s.Speed15 == 1) ? 1.5f : 1f;
+                bool inTut = _battle.Tutorial;
+                bool boosted = !inTut && Meta.HasSpeedBoost(s, Profile.Today, Profile.Now);
+                if (inTut)
+                {
+                    _battle.Speed = 1f;
+                }
+                else if (boosted)
+                {
+                    int pref = PlayerPrefs.GetInt("battle_spd", 2);
+                    _battle.Speed = pref <= 0 ? 1f : pref == 1 ? 1.5f : 2f;
+                }
+                else
+                {
+                    int freePref = PlayerPrefs.GetInt("battle_spd_free", 1);
+                    _battle.Speed = freePref <= 0 ? 1f : 1.5f;
+                }
             }
             _floatLayer.SetAsFirstSibling();
             Sfx.PlayMusic(st.Mode == StageMode.Main && st.IsChapterBoss ? Bgm.Boss : Bgm.Battle);
-            string mode = st.Mode == StageMode.Daily ? "daily" : st.Mode == StageMode.Escort ? "escort" : "main";
+            string mode = st.Mode == StageMode.Daily ? "daily" : st.Mode == StageMode.Escort ? "escort" : st.Mode == StageMode.Coop ? "coop" : "main";
             Analytics.LevelStart(st.No, st.Title, mode);
         }
 
-        Rewards Compute(Battle b, bool win) =>
-            Meta.BattleRewards(Profile.S, b.Stage, win, b.Wave, b.WallMax > 0 ? b.Wall / b.WallMax : 0, b.PortersKilled, new Rng(_seed ^ 0x5A5A));
+        Rewards Compute(Battle b, bool win)
+        {
+            if (b.Stage.Mode == StageMode.Escort && _escortRecordOnly) return new Rewards();
+            return Meta.BattleRewards(Profile.S, b.Stage, win, b.Wave, b.WallMax > 0 ? b.Wall / b.WallMax : 0, b.PortersKilled, new Rng(_seed ^ 0x5A5A));
+        }
 
         public Rewards Preview(Battle b, bool win) => Compute(b, win);
 
@@ -421,11 +558,17 @@ namespace Liangshan
             if (win) Analytics.LevelClear(b.Wave, b.Kills);
             else Analytics.LevelFail("lose", b.Wave, b.Kills);
             var s = Profile.S;
+            int prevPorters = s.BestEscortPorters;
             var r = Compute(b, win);
             Meta.Give(s, r);
-            Meta.FinishMain(s, b.Stage, win, r);
+            Meta.FinishMain(s, b.Stage, win, r, b.PortersKilled);
+            if (b.Stage.Mode == StageMode.Coop && win) s.CoopClears++;
+            if (b.Stage.Mode == StageMode.Escort && b.PortersKilled > prevPorters)
+                Ui.Toast($"刷新外星补给最高纪录：{b.PortersKilled} 担！", 230);
             Meta.MarkSeen(s, b.Seen);
             Profile.Save();
+            if (win || (b.Stage.Mode == StageMode.Escort && b.PortersKilled > 0))
+                RankService.SubmitIfChanged();
             if (r.Unlock.HasValue && r.First) _pendingReveal = r.Unlock;
             _last = r;
             return r;
@@ -433,7 +576,7 @@ namespace Liangshan
 
         public void GiveAgain(Rewards r)
         {
-            foreach (var it in r.Items) Meta.Give(Profile.S, it);
+            Meta.GiveDoubleBonus(Profile.S, r);
             Profile.Save();
         }
 
@@ -666,9 +809,9 @@ namespace Liangshan
             var tRng = new Rng(2026);
             s.Totems.Clear();
             var tEpic = Meta.RollTotem(s, 2, tRng, 1);
-            tEpic.Beast = 1; tEpic.Kind = 2; // 玄熊图腾·凤翅盔：对前三波怪物增伤
+            tEpic.Beast = 1; tEpic.Kind = 2; // 玄熊徽章·凤翅盔：对前三波怪物增伤
             var tLeg = Meta.RollTotem(s, 3, tRng, 1);
-            tLeg.Beast = 5; tLeg.Kind = 8; // 麒麟图腾·凤翅盔：战士职业伤害
+            tLeg.Beast = 5; tLeg.Kind = 8; // 麒麟徽章·凤翅盔：战士职业伤害
             Meta.ToggleInlayTotem(s, tEpic.Id);
             Meta.ToggleInlayTotem(s, tLeg.Id);
             for (int ti = 0; ti < 11; ti++)
@@ -881,6 +1024,369 @@ namespace Liangshan
             CloseModals();
         }
 
+        /// <summary>v1.1.0 旗舰视觉验收快拍：覆盖新宋风水墨单抽(传说/史诗引导)、全屏2×5漆金牌阵(卡背+结算)、2.5倍巡村收益与干净主城。</summary>
+        IEnumerator V110QaShots()
+        {
+            _autoSkill = -1;
+            var s = Meta.ExpectedSave(12);
+            s.Cleared = 11;
+            s.Selected = 12;
+            s.Day = Profile.Today;
+            s.Tokens = 25;
+            s.ShareHeroDay = 0;
+            s.GuideStage = Meta.GuideLoopDone;
+            s.TutorialDone = 1;
+            s.GuideFlags = 0xFF;
+            s.IdleAt = Profile.Now - 6 * 3600;
+            Profile.Use(s);
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(0.9f);
+
+            // 1) 主城清爽态基线校验
+            yield return Snap("v110_06_home_clean");
+
+            // 2) 新版离线巡村奖励（6小时满溢 + 2.5倍暴击领取 + 1倍普通领取零逼氪并行）
+            MetaUi.Idle(_home.Layer);
+            yield return WaitReal(0.65f);
+            yield return Snap("v110_05_idle_patrol_25x");
+            CloseModals();
+            yield return WaitReal(0.25f);
+
+            // 3) 新版单抽传说大特写（孙电工 · 宋风水墨金箔卷轴 + 炫耀欧气领50星钻）
+            s.HeroLv[(int)HeroId.GongSun] = 1;
+            s.Shards[(int)HeroId.GongSun] = 4;
+            Profile.Use(s);
+            MetaUi.ShowSingleRecruitForQa(_home.Layer, new Pull { Hero = HeroId.GongSun, New = true, Shards = 0 });
+            yield return WaitReal(0.55f);
+            yield return Snap("v110_01_single_legend");
+            CloseModals();
+            yield return WaitReal(0.25f);
+
+            // 4) 新版十连牌阵：Act III 全屏 2×5 玄漆盘金卡背 + 高品光缝预告态
+            var demoTen = new List<Pull>
+            {
+                new Pull { Hero = HeroId.GongSun, New = true, Shards = 0 },
+                new Pull { Hero = HeroId.HuaRong, New = false, Shards = 8 },
+                new Pull { Hero = HeroId.WuSong, New = true, Shards = 0 },
+                new Pull { Hero = HeroId.LingZhen, New = false, Shards = 8 },
+                new Pull { Hero = HeroId.ShiXiu, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.XieZhen, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.XieBao, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.KongLiang, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.TangLong, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.RuanXiaoqi, New = false, Shards = 4 },
+            };
+            MetaUi.ShowTenPullBacksForQa(_home.Layer, demoTen);
+            yield return WaitReal(0.65f);
+            yield return Snap("v110_03_tenpull_backs");
+            CloseModals();
+            yield return WaitReal(0.25f);
+
+            // 5) 新版十连庆典大屏：全屏 2×5 四阶宋风漆器大立绘 + 炫耀欧气领50星钻
+            MetaUi.ShowTenPullSummaryForQa(_home.Layer, demoTen);
+            yield return WaitReal(0.65f);
+            yield return Snap("v110_04_tenpull_summary");
+            CloseModals();
+            yield return WaitReal(0.25f);
+
+            // 5b) 非传说史诗十连 Act II 紫电破云高潮定格 + Act IV 翻牌星芒斩光爆定格（证明非传说十连同样满血燃炸！）
+            var demoEpicTen = new List<Pull>
+            {
+                new Pull { Hero = HeroId.WuSong, New = true, Shards = 0 },
+                new Pull { Hero = HeroId.HuaRong, New = false, Shards = 8 },
+                new Pull { Hero = HeroId.LingZhen, New = true, Shards = 0 },
+                new Pull { Hero = HeroId.ShiXiu, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.XieZhen, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.XieBao, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.KongLiang, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.TangLong, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.RuanXiaoqi, New = false, Shards = 4 },
+                new Pull { Hero = HeroId.ShiQian, New = false, Shards = 4 },
+            };
+            MetaUi.ShowTenPullClimaxForQa(_home.Layer, demoEpicTen);
+            yield return WaitReal(0.55f);
+            yield return Snap("v110_07_tenpull_epic_climax");
+            CloseModals();
+            yield return WaitReal(0.20f);
+
+            // 5c) 传说十连 Act II 紫极生金天罡逆袭高潮定格
+            MetaUi.ShowTenPullClimaxForQa(_home.Layer, demoTen);
+            yield return WaitReal(0.55f);
+            yield return Snap("v110_08_tenpull_legend_climax");
+            CloseModals();
+            yield return WaitReal(0.20f);
+
+            // 5d) 非传说史诗十连 Act IV 翻牌光爆进行态（全品阶光爆 + 史诗星芒斩 + 高品紫缝卡背悬念）
+            MetaUi.ShowTenPullMidFlipForQa(_home.Layer, demoEpicTen);
+            yield return WaitReal(0.55f);
+            yield return Snap("v110_09_tenpull_epic_board");
+            CloseModals();
+            yield return WaitReal(0.20f);
+
+            // 6) 新手 L1 通关首抽史诗华木匠：宋风画卷 + 一键上阵升级
+            var sGuide = Meta.NewSave(Profile.Now);
+            sGuide.Day = Profile.Today;
+            sGuide.Cleared = 1;
+            sGuide.Selected = 1;
+            sGuide.Tokens = 3;
+            sGuide.Copper = 5000;
+            sGuide.HeroLv[(int)HeroId.HuaRong] = 1;
+            sGuide.Shards[(int)HeroId.HuaRong] = 10;
+            sGuide.GuideStage = Meta.GuideRecruitDone;
+            sGuide.TutorialDone = 1;
+            Profile.Use(sGuide);
+            ShowHome(HomeScreen.TabShop);
+            yield return WaitReal(0.45f);
+            MetaUi.ShowSingleRecruitForQa(_home.Layer, new Pull { Hero = HeroId.HuaRong, New = true, Shards = 0 });
+            yield return WaitReal(0.55f);
+            yield return Snap("v110_02_single_epic_guide");
+            CloseModals();
+            yield return WaitReal(0.25f);
+        }
+
+        /// <summary>v1.0.8 核心 Feature 视觉验收快拍：覆盖福利观影豪礼、华木匠一键上阵、第2关倍速轻引导、极速确认卡与通L2清爽主城。</summary>
+        IEnumerator FeatureQaShots()
+        {
+            _autoSkill = -1;
+
+            // 1) 每日福利（与旧版 15f_welfare 1:1 对照：0 次观影、免费份可领态）
+            var s0 = Meta.ExpectedSave(12);
+            s0.Cleared = 11;
+            s0.Selected = 12;
+            s0.Day = Profile.Today;
+            s0.WelfareDay = 0;
+            s0.AdWelfareDay = 0;
+            s0.Task[(int)Act.Ad] = 0;
+            s0.AdBox = 0;
+            Profile.Use(s0);
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(1.0f);
+            yield return ModalShot(() => MetaUi.Welfare(_home.Layer), "qa_01_welfare_fresh");
+
+            // 2) 每日福利（活跃态：今日免费份已领、已看 3 次视频、1 次箱已领、3 次装备宝箱发光可领！）
+            s0.WelfareDay = Profile.Today + 1;
+            s0.Task[(int)Act.Ad] = 3;
+            s0.AdBox = 1 << 0;
+            Profile.Use(s0);
+            yield return ModalShot(() => MetaUi.Welfare(_home.Layer), "qa_02_welfare_claimable");
+            CloseModals();
+
+            // 2b) v1.0.9 微信下拉复访礼（引导态 vs 下拉激活可领态 + 3 底页签）
+            s0.RevisitDay = 0;
+            s0.RevisitCount = 0;
+            WxProfile.QaForceRevisitScene = 1005;
+            Profile.Use(s0);
+            yield return ModalShot(() => MetaUi.RevisitGift(_home.Layer), "qa_09_revisit_guide");
+            WxProfile.QaForceRevisitScene = 1089;
+            yield return ModalShot(() => MetaUi.RevisitGift(_home.Layer), "qa_10_revisit_claimable");
+            WxProfile.QaForceRevisitScene = -1;
+            CloseModals();
+
+            // 2c) v1.0.12 明日登录大奖预告卡（首日通第 2 关回城奢华展示卡：次日登录直领史诗武教练+5大喇叭券+100星钻）
+            s0.TomorrowPreviewDay = 0;
+            Profile.Use(s0);
+            yield return ModalShot(() => MetaUi.TomorrowPreview(_home.Layer), "qa_11_tomorrow_preview");
+            CloseModals();
+
+            // 2c2) v1.0.12 幸福村七日迎新登录礼（首日 10 大喇叭券十连 / 次日免费直领史诗武教练 / 七日豪礼内置迎新登录礼）
+            var sWel = Meta.ExpectedSave(2);
+            sWel.Day = Profile.Today;
+            sWel.Born = Profile.Today;
+            sWel.Cleared = 2;
+            sWel.LoginGiftBits = 0;
+            sWel.GuideFlags = 0xFF;
+            sWel.GuideStage = Meta.GuideLoopDone;
+            sWel.TutorialDone = 1;
+            Profile.Use(sWel);
+            yield return ModalShot(() => MetaUi.LoginWelcome(_home.Layer, 1), "qa_13_login_welcome_d1");
+            sWel.Born = Profile.Today - 1;
+            sWel.LoginGiftBits = 1; // Day 1 已领，Day 2 武教练可领
+            Profile.Use(sWel);
+            yield return ModalShot(() => MetaUi.LoginWelcome(_home.Layer, 2), "qa_14_login_welcome_d2");
+            yield return ModalShot(() => MetaUi.Seven(_home.Layer, 2), "qa_15_seven_with_login");
+            CloseModals();
+            Profile.Use(s0);
+
+            // 2d) v1.0.9 补充体力 3 行裂变布局（看视频领 + 邀好友助阵分享领 + 星钻换体力）
+            s0.Stamina = 25;
+            s0.AdStamina = 0;
+            s0.ShareStamina = 0;
+            s0.ShopStamina = 0;
+            Profile.Use(s0);
+            yield return ModalShot(() => MetaUi.StaminaShop(_home.Layer), "qa_07_stamina_3row");
+            CloseModals();
+
+            // 2e) v1.0.9 装备页广告明示与防叠字修复（0 存箱态：看视频(2) + 汤隆打铁 看视频 2/2 + 0 推销红点）
+            s0.GearBoxes = 0;
+            s0.AdGearBox = 0;
+            s0.AdSmithCraft = 0;
+            s0.GuideFlags = 0xFF;
+            s0.GuideStage = Meta.GuideLoopDone;
+            s0.TutorialDone = 1;
+            Profile.Use(s0);
+            ShowHome(HomeScreen.TabForge);
+            yield return WaitReal(0.5f);
+            _home.SetForgeSubTab(1);
+            yield return WaitReal(0.6f);
+            yield return Snap("qa_08_forge_equips_clean");
+
+            // 2f) v1.0.9 史诗/传说单抽揭晓屏体面「炫耀战绩 · 领 50 星钻」裂变横牌
+            s0.SkipRecruitAnim = 1;
+            s0.Cleared = Mathf.Max(s0.Cleared, Meta.OrangeOpen);
+            s0.Pity = Meta.OrangePity;
+            s0.Tokens = Mathf.Max(s0.Tokens, 5);
+            s0.ShareHeroDay = 0;
+            Profile.Use(s0);
+            ShowHome(HomeScreen.TabShop);
+            yield return WaitReal(0.45f);
+            _home.DoRecruit(1, false);
+            yield return WaitReal(2.25f);
+            yield return Snap("qa_12_recruit_brag_share");
+            s0.SkipRecruitAnim = 0;
+            CloseModals();
+
+            // 3) 新手 L1 通关首抽史诗华木匠：新版「一键上阵升级」高质感揭晓屏（10 步压到 4 步）
+            var sGuide = Meta.NewSave(Profile.Now);
+            sGuide.Day = Profile.Today;
+            sGuide.Cleared = 1;
+            sGuide.Selected = 1;
+            sGuide.Tokens = 3;
+            sGuide.Copper = 5000;
+            sGuide.GuideStage = Meta.GuideBattleDone;
+            sGuide.TutorialDone = 1;
+            Profile.Use(sGuide);
+            ShowHome(HomeScreen.TabShop);
+            yield return WaitReal(0.6f);
+            var pulls = Meta.Recruit(sGuide, 1, new Rng(77));
+            Meta.SyncGuideProgress(sGuide);
+            Profile.Save();
+            MetaUi.RecruitResult(_home.Layer, pulls);
+            yield return WaitReal(2.2f);
+            yield return Snap("qa_03_l1_quick_deploy");
+            CloseModals();
+
+            // 4) 通第 2 关回主城：仅柔和提示 1 个七日/日常软引导，零 13 步海啸轰炸
+            var sL2 = Meta.ExpectedSave(2);
+            sL2.Day = Profile.Today;
+            sL2.Cleared = 2;
+            sL2.Selected = 3;
+            sL2.GuideStage = Meta.GuideLoopDone;
+            sL2.TutorialDone = 1;
+            sL2.GuideFlags = 0;
+            sL2.GearBoxes = 1;
+            Profile.Use(sL2);
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(1.0f);
+            yield return Snap("qa_04_home_after_l2_clean");
+
+            // 5) v1.0.12 第 2 关永久免费 1.5× 无广告推销实机战斗 + 第 3 关起 2.0× 极速轻引导与确认卡
+            var sBat = Meta.ExpectedSave(2);
+            sBat.Day = Profile.Today;
+            sBat.Cleared = 1;
+            sBat.Selected = 2;
+            sBat.GuideStage = Meta.GuideLoopDone;
+            sBat.TutorialDone = 1;
+            sBat.Task[(int)Act.Ad] = 1;
+            sBat.AdBox = 1 << 0;
+            sBat.AdSpeedDayCount = 0;
+            sBat.Speed2Day = 0;
+            sBat.SpeedBoostUntil = 0;
+            Profile.Use(sBat);
+            _autoSkill = -1;
+            Play(Defs.Level(2));
+            while (_battle == null) yield return null;
+            _battle.B.Coins += 260;
+            for (int i = 0; i < 4; i++)
+            {
+                _battle.Hud.PressSummon();
+                yield return WaitReal(0.18f);
+            }
+            yield return WaitReal(2.2f);
+            yield return Snap("qa_05a_l2_battle_clean");
+
+            // 第 3 关：展示 2.0× 极速轻引导与更新后的确认卡（含「暂不需要，保持免费 1.5×」）
+            sBat.Cleared = 2;
+            sBat.Selected = 3;
+            Profile.Use(sBat);
+            Play(Defs.Level(3));
+            while (_battle == null) yield return null;
+            _battle.B.Coins += 260;
+            for (int i = 0; i < 4; i++)
+            {
+                _battle.Hud.PressSummon();
+                yield return WaitReal(0.18f);
+            }
+            yield return WaitReal(1.4f);
+            _battle.Hud.ShowSpeedAdCoachForQa();
+            yield return WaitReal(0.45f);
+            yield return Snap("qa_05b_l2_speed_coach");
+            _battle.Hud.OpenSpeedModalForQa();
+            yield return WaitReal(0.55f);
+            yield return Snap("qa_06_speed_unlock_modal");
+            yield return WaitReal(0.2f);
+        }
+
+        /// <summary>Phase-1 发行裂变与口令兑换视觉验收快拍：覆盖设置页、胜利结算、战败结算（双分辨率）。</summary>
+        IEnumerator PubPhase1QaShots()
+        {
+            _autoSkill = -1;
+            var s = Meta.ExpectedSave(2);
+            s.Day = Profile.Today;
+            s.Cleared = 1;
+            s.Selected = 2;
+            s.GuideStage = Meta.GuideLoopDone;
+            s.TutorialDone = 1;
+            Profile.Use(s);
+
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(0.8f);
+            yield return ModalShot(() => MetaUi.Settings(_home.Layer), "pub_01_settings");
+            yield return ModalShot(() => MetaUi.GiftCode(_home.Layer, null, "BILI04"), "pub_04_gift_code");
+            CloseModals();
+            var sampleRes = Meta.TryRedeemGiftCode(Profile.S, "BILI04");
+            if (sampleRes.Ok)
+            {
+                MetaUi.ShowRewards(_home.Layer, sampleRes.Title, sampleRes.Rewards.Items);
+                yield return WaitReal(1.35f);
+                yield return Snap("pub_05_gift_redeemed");
+            }
+            CloseModals();
+
+            // 胜利结算（第2关常规通关，非新手第1关引导态）
+            Play(Defs.Level(2));
+            while (_battle == null) yield return null;
+            yield return WaitReal(0.4f);
+            var bw = _battle.B;
+            for (int i = 0; i < bw.Lineup.Length; i++)
+                bw.DamageBy[(int)bw.Lineup[i]] = new[] { 9840f, 5420f, 3680f, 1920f }[i % 4];
+            bw.LordDamage = 2150f;
+            bw.ForceWin();
+            while (_battle.Hud.ModalKind != "victory") yield return null;
+            yield return WaitReal(1.2f);
+            yield return Snap("pub_02_victory");
+
+            // 战败结算（第2关防线失守）
+            var sLose = Meta.ExpectedSave(2);
+            sLose.Day = Profile.Today;
+            sLose.Cleared = 1;
+            sLose.Selected = 2;
+            sLose.GuideStage = Meta.GuideLoopDone;
+            sLose.TutorialDone = 1;
+            Profile.Use(sLose);
+            Play(Defs.Level(2));
+            while (_battle == null) yield return null;
+            yield return WaitReal(0.4f);
+            var bl = _battle.B;
+            for (int i = 0; i < bl.Lineup.Length; i++)
+                bl.DamageBy[(int)bl.Lineup[i]] = new[] { 6240f, 3910f, 2450f, 1180f }[i % 4];
+            bl.LordDamage = 1320f;
+            bl.ForceLose();
+            while (_battle.Hud.ModalKind != "defeat") yield return null;
+            yield return WaitReal(1.2f);
+            yield return Snap("pub_03_defeat");
+            yield return WaitReal(0.2f);
+        }
+
         /// <summary>后期关卡：按标准养成让机器人打一局，看新敌人、新首领和章节战场。</summary>
         IEnumerator AutoBattle(int level, string prefix)
         {
@@ -980,8 +1486,448 @@ namespace Liangshan
             Destroy(cam.gameObject);
         }
 
+        /// <summary>v1.1.0 Sprint A 端到端实机视觉自检截图：设置4键、徽章改装二选一与吉运保底、连击+村长开场活剧+角楼天火、大招水墨横幅、智多星锦囊、L4职业阵营卡。</summary>
+        IEnumerator SprintAQaShots()
+        {
+            Sfx.On = false;
+            Sfx.Music = false;
+            Sfx.VoiceOn = false;
+            var s = Meta.ExpectedSave(6);
+            s.Cleared = 5;
+            s.Selected = 6;
+            s.TutorialDone = 1;
+            s.GuideStage = Meta.GuideLoopDone;
+            s.VoiceMuted = 0;
+            s.LowPerf = 0;
+            s.RefineStones = 18;
+            s.TotemRefineLuck = Meta.TotemRefineLuckMax;
+            s.Totems.Clear();
+            var rng = new Rng(202611);
+            var t1 = Meta.RollTotem(s, 3, rng, 0);
+            t1.Beast = 0; t1.Kind = 2; // 玄熊徽章 · 前3波增伤
+            var t2 = Meta.RollTotem(s, 3, rng, 0);
+            t2.Beast = 5; t2.Kind = 8; // 麒麟徽章 · 战士增伤
+            Meta.ToggleInlayTotem(s, t1.Id);
+            s.HeroLv[(int)HeroId.HuaRong] = 6;
+            s.HeroLv[(int)HeroId.WuSong] = 6;
+            s.HeroLv[(int)HeroId.LingZhen] = 6;
+            s.HeroLv[(int)HeroId.WuYong] = 5;
+            s.Lineup = new[] { (int)HeroId.WuSong, (int)HeroId.HuaRong, (int)HeroId.LingZhen, (int)HeroId.WuYong };
+            Profile.Use(s);
+
+            // 1. 设置 2x2 面板（音乐 / 音效 / 武将语音 / 流畅省电）
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(0.65f);
+            MetaUi.Settings(_home.Layer);
+            yield return WaitReal(0.55f);
+            yield return Snap("sa_01_settings");
+
+            // 2. 徽章详情（15/15 吉运自选满格高亮）
+            ShowHome(HomeScreen.TabForge);
+            yield return WaitReal(0.55f);
+            MetaUi.TotemDetail(_home.Layer, t1.Id);
+            yield return WaitReal(0.55f);
+            yield return Snap("sa_02_totem_detail");
+
+            // 3. 徽章改装防坑「原词条 vs 新词条」二选一对照窗
+            s.TotemRefineLuck = 11;
+            MetaUi.TotemRefineCompare(_home.Layer, t1.Id, t1.Kind, 14);
+            yield return WaitReal(0.55f);
+            yield return Snap("sa_03_totem_compare");
+
+            // 4. L3 实战爽感全景（36连斩·势如破竹 + 村长开局活剧气泡 + 右防线角楼「滚木天火·免费」主动钮）
+            Play(Defs.Level(3));
+            while (_battle == null) yield return null;
+            var b = _battle.B;
+            var hud = _battle.Hud;
+            b.Wave = 3;
+            b.Coins = 260;
+            b.Recruited = 5;
+            b.Combo = 36;
+            b.ComboTier = 2;
+            b.ComboT = 2.8f;
+            b.ComboFrenzyT = 4.5f;
+            b.BoonOffered = true;
+            b.BoonPending = false;
+            b.Slots[1].Unit = new Unit { Id = 9101, Hero = HeroId.HuaRong, Star = 2, Cd = 0.4f };
+            b.Slots[3].Unit = new Unit { Id = 9102, Hero = HeroId.WuSong, Star = 3, Cd = 0.5f };
+            b.Slots[5].Unit = new Unit { Id = 9103, Hero = HeroId.LingZhen, Star = 2, Cd = 0.6f };
+            var sold = Defs.Enemy(EnemyKind.Soldier);
+            var cav = Defs.Enemy(EnemyKind.Cavalry);
+            b.Enemies.Clear();
+            for (int i = 0; i < 8; i++)
+                b.Enemies.Add(new Enemy { Id = 9200 + i, Def = i % 3 == 0 ? cav : sold, Hp = 5000, MaxHp = 5000, Pos = new V2(-2.0f + (i % 4) * 1.35f, 1.4f + (i / 4) * 1.6f) });
+            yield return WaitReal(0.45f);
+            hud.ShowLordShoutForQa();
+            yield return WaitReal(0.35f);
+            yield return Snap("sa_04_battle_juice");
+
+            // 5. 0.35s 水墨鎏金英雄奥义/大招横幅演出
+            hud.ShowCutInForQa(HeroId.WuSong, "景阳冈连环十八跌", "本 命 奥 义 觉 醒");
+            yield return WaitReal(0.38f);
+            yield return Snap("sa_05_ult_cutin");
+            yield return WaitReal(1.25f);
+
+            // 6. 第 3 波「智多星锦囊」局内随机天胡三选一
+            hud.OpenBoonModalForQa();
+            yield return WaitReal(0.55f);
+            yield return Snap("sa_06_boon_modal");
+            hud.ClosePanel();
+            yield return WaitReal(0.30f);
+
+            // 7. L4 职业通用阵营强化卡（翠玉鎏金「神射营·连珠箭阵」与专属卡同框）
+            b.ShotChoices = new[]
+            {
+                Defs.Perk("gen_archer_1"),
+                PerkNamed(HeroId.WuSong, "连环铁拳"),
+                PerkNamed(HeroId.HuaRong, "连珠箭"),
+            };
+            b.Coins = 500;
+            hud.PressEnhance();
+            yield return WaitReal(0.65f);
+            yield return Snap("sa_07_l4_camp_cards");
+            yield return WaitReal(0.25f);
+        }
+
+        /// <summary>v1.2.0 Sprint B + 工作室高定雕金胶囊全套实机自检截图（双分辨 9:16 + 19.5:9）。</summary>
+        IEnumerator SprintBQaShots()
+        {
+            Sfx.On = false;
+            Sfx.Music = false;
+            Sfx.VoiceOn = false;
+            var s = Meta.ExpectedSave(12);
+            s.Cleared = 11;
+            s.Selected = 12;
+            s.TutorialDone = 1;
+            s.GuideStage = Meta.GuideLoopDone;
+            s.GuideFlags = ~0;
+            s.CoopTries = 0;
+            s.AdCoopTries = 0;
+            s.ChivalryRentDay = 0;
+            s.CoopClears = 3;
+            s.RefineStones = 18;
+            s.TotemRefineLuck = 11;
+            s.Totems.Clear();
+            var rng = new Rng(20261209);
+            var t1 = Meta.RollTotem(s, 3, rng, 0);
+            t1.Beast = 0; t1.Kind = 2;
+            var t2 = Meta.RollTotem(s, 4, rng, 0);
+            t2.Beast = 5; t2.Kind = 14;
+            Meta.ToggleInlayTotem(s, t1.Id); // 故意留更高品质徽章在背包，触发「一键最优」红点
+            s.HeroLv[(int)HeroId.HuaRong] = 8;
+            s.HeroLv[(int)HeroId.WuSong] = 8;
+            s.HeroLv[(int)HeroId.LinChong] = 8;
+            s.HeroLv[(int)HeroId.LingZhen] = 8;
+            s.Lineup = new[] { (int)HeroId.WuSong, (int)HeroId.HuaRong, (int)HeroId.LinChong, (int)HeroId.LingZhen };
+            Profile.Use(s);
+
+            // 1. 精简后主城守村页（左右 3 vs 3 呼吸侧翼 + 高定雕金道路/羁绊/扫荡铭牌）
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(0.75f);
+            yield return Snap("sb_01_home_clean");
+
+            // 1b. 福利 5 页签无缝互切验收（福利 + 七日签到 + 守村宴底页签）
+            MetaUi.Welfare(_home.Layer);
+            yield return WaitReal(0.45f);
+            yield return Snap("sb_10_welfare_5tabs");
+            Ui.Discard(_home.Layer.Find("modal_welfare"));
+            MetaUi.SignIn(_home.Layer);
+            yield return WaitReal(0.45f);
+            yield return Snap("sb_11_signin_5tabs");
+            Ui.Discard(_home.Layer.Find("modal_sign"));
+            MetaUi.Meals(_home.Layer);
+            yield return WaitReal(0.45f);
+            yield return Snap("sb_12_meals_5tabs");
+            Ui.Discard(_home.Layer.Find("modal_meals"));
+
+            // 2. 村委地图（全新第 6 英雄地标「邻村驰援」）
+            ShowHome(HomeScreen.TabFort);
+            yield return WaitReal(0.65f);
+            yield return Snap("sb_02_fort_map");
+
+            // 3. 「邻村驰援 · 借邻村一战」轻社交合作大厅（含侠义分红 + 5 位兄台王牌快照 + 摇人助战）
+            MetaUi.CoopHub(_home.Layer);
+            yield return WaitReal(0.55f);
+            yield return Snap("sb_03_coop_hub");
+
+            // 4. 村长装备徽章页（全新翡翠「一键最优」按钮与「强化」齐平 + 雕金徽章计数铭牌）
+            ShowHome(HomeScreen.TabForge);
+            yield return WaitReal(0.60f);
+            yield return Snap("sb_06_forge_optimal");
+
+            // 5. 洗炼词条二选一（验证高定雕金珐琅胶囊替换前后对比）
+            MetaUi.TotemRefineCompare(_home.Layer, t1.Id, t1.Kind, 14);
+            yield return WaitReal(0.50f);
+            yield return Snap("sb_09_refine_luxury");
+
+            // 6. 邻村驰援实战（右翼 2 位兄台 2★ 王牌助阵 + 高定雕金波次/金币/增益铭牌）
+            var ally = Meta.CoopAllies(s, Profile.Today)[0];
+            StartCoop(ally);
+            while (_battle == null) yield return null;
+            var b = _battle.B;
+            var hud = _battle.Hud;
+            b.Wave = 3;
+            b.Coins = 280;
+            b.BoonOffered = true;
+            b.BoonPending = false;
+            b.Slots[0].Unit = new Unit { Id = 9301, Hero = HeroId.HuaRong, Star = 2, Cd = 0.4f };
+            b.Slots[1].Unit = new Unit { Id = 9302, Hero = HeroId.LinChong, Star = 2, Cd = 0.5f };
+            _battle.SyncAllSlotsForQa();
+            var sold = Defs.Enemy(EnemyKind.Soldier);
+            var cav = Defs.Enemy(EnemyKind.Cavalry);
+            b.Enemies.Clear();
+            for (int i = 0; i < 8; i++)
+                b.Enemies.Add(new Enemy { Id = 9400 + i, Def = i % 2 == 0 ? cav : sold, Hp = 6000, MaxHp = 6000, Pos = new V2(-2.1f + (i % 4) * 1.4f, 1.3f + (i / 4) * 1.6f) });
+            yield return WaitReal(0.55f);
+            yield return Snap("sb_04_coop_battle");
+
+            // 7. 智多星锦囊（验证 3D 立体釉面「立即施计」钮替换平面椭圆）
+            hud.OpenBoonModalForQa();
+            yield return WaitReal(0.50f);
+            yield return Snap("sb_08_boon_luxury");
+            hud.ClosePanel();
+            yield return WaitReal(0.25f);
+
+            // 8. 4★ 满星觉醒大形态上墙（武教练/华木匠/林班长/关大爷全员 4★ 专属觉醒形态 + 金色觉醒切镜！）
+            b.Slots[0].Unit = new Unit { Id = 9501, Hero = HeroId.HuaRong, Star = 4, Cd = 0.5f };
+            b.Slots[1].Unit = new Unit { Id = 9502, Hero = HeroId.WuSong, Star = 4, Cd = 0.5f };
+            b.Slots[2].Unit = new Unit { Id = 9503, Hero = HeroId.LinChong, Star = 4, Cd = 0.5f };
+            b.Slots[3].Unit = new Unit { Id = 9504, Hero = HeroId.GuanSheng, Star = 4, Cd = 0.5f };
+            _battle.SyncAllSlotsForQa();
+            yield return WaitReal(0.45f);
+            hud.ShowCutInForQa(HeroId.WuSong, Defs.Star4Title(HeroId.WuSong), "★ 满星觉醒变身");
+            yield return WaitReal(0.36f);
+            yield return Snap("sb_05_star4_form");
+            yield return WaitReal(1.20f);
+
+            // 9. 胜利结算「幸福村今日功劳簿」趣味战报卡 + 晒功劳簿 CTA
+            b.DamageBy[(int)HeroId.WuSong] = 285000f;
+            b.DamageBy[(int)HeroId.HuaRong] = 88000f;
+            b.DamageBy[(int)HeroId.LinChong] = 52000f;
+            b.DamageBy[(int)HeroId.LingZhen] = 31000f;
+            b.LordDamage = 18000f;
+            hud.ForceEndForQa(true);
+            yield return WaitReal(0.95f);
+            yield return Snap("sb_07_victory_merit");
+            yield return WaitReal(0.25f);
+        }
+
+        /// <summary>v1.3.0 Sprint C 旗舰验收快拍（吴校长托管 + 守村畅玩特权 3/6/10 档 + 零碰撞极限同屏 HUD）。</summary>
+        IEnumerator SprintCQaShots()
+        {
+            _autoSkill = -1;
+            Sfx.On = false;
+            Sfx.Music = false;
+
+            var s = Meta.ExpectedSave(12);
+            s.Cleared = 12;
+            s.Selected = 13;
+            s.Day = Profile.Today;
+            s.TutorialDone = 1;
+            s.GuideStage = Meta.GuideLoopDone;
+            s.GuideFlags = ~0;
+            s.WelfareDay = 0;
+            s.AdWelfareDay = 0;
+            s.AdBox = 0;
+            s.HostTrialUsed = 0;
+            s.AdHostDayCount = 0;
+            s.HostFullDay = 0;
+            s.HostBoostUntil = 0;
+            s.HeroLv[(int)HeroId.HuaRong] = 8;
+            s.HeroLv[(int)HeroId.WuSong] = 8;
+            s.HeroLv[(int)HeroId.LinChong] = 8;
+            s.HeroLv[(int)HeroId.LingZhen] = 8;
+            s.Lineup = new[] { (int)HeroId.WuSong, (int)HeroId.HuaRong, (int)HeroId.LinChong, (int)HeroId.LingZhen };
+            if (s.Task != null && s.Task.Length > (int)Act.Ad) s.Task[(int)Act.Ad] = 0;
+            Profile.Use(s);
+
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(0.55f);
+
+            // 1. 每日福利（0次观影未解锁态：检验守村畅玩特权 3 张未解锁青铜/白银/黄金卡片 + 5 底页签贴合）
+            MetaUi.Welfare(_home.Layer);
+            yield return WaitReal(0.45f);
+            yield return Snap("sc_01_welfare_playpass_tier0");
+            Ui.Discard(_home.Layer.Find("modal_welfare"));
+
+            // 2. 每日福利（10次观影/微信畅玩卡满档态：青铜翠玉/白银湛蓝/黄金鎏金三卡全亮「✓ 今日已生效」+ 4 个观影宝箱可领）
+            s.WelfareDay = Profile.Today;
+            if (s.Task != null && s.Task.Length > (int)Act.Ad) s.Task[(int)Act.Ad] = 10;
+            Profile.Use(s);
+            MetaUi.Welfare(_home.Layer);
+            yield return WaitReal(0.45f);
+            yield return Snap("sc_02_welfare_playpass_tier3");
+            Ui.Discard(_home.Layer.Find("modal_welfare"));
+
+            // 3. 战场：吴校长托管 · 首次 10 分钟免费试用弹窗（零广告阻力）
+            if (s.Task != null && s.Task.Length > (int)Act.Ad) s.Task[(int)Act.Ad] = 0;
+            s.HostTrialUsed = 0;
+            s.AdHostDayCount = 0;
+            s.HostFullDay = 0;
+            s.HostBoostUntil = 0;
+            Profile.Use(s);
+            Play(Defs.Level(8));
+            while (_battle == null) yield return null;
+            var b = _battle.B;
+            var hud = _battle.Hud;
+            b.Wave = 3;
+            b.Coins = 240;
+            b.BoonOffered = true;
+            b.BoonPending = false;
+            b.Slots[0].Unit = new Unit { Id = 9601, Hero = HeroId.WuSong, Star = 3, Cd = 0.5f };
+            b.Slots[1].Unit = new Unit { Id = 9602, Hero = HeroId.HuaRong, Star = 3, Cd = 0.5f };
+            b.Slots[2].Unit = new Unit { Id = 9603, Hero = HeroId.LinChong, Star = 2, Cd = 0.5f };
+            b.Slots[3].Unit = new Unit { Id = 9604, Hero = HeroId.LingZhen, Star = 2, Cd = 0.5f };
+            _battle.SyncAllSlotsForQa();
+            var sold = Defs.Enemy(EnemyKind.Soldier);
+            var cav = Defs.Enemy(EnemyKind.Cavalry);
+            b.Enemies.Clear();
+            for (int i = 0; i < 8; i++)
+                b.Enemies.Add(new Enemy { Id = 9700 + i, Def = i % 2 == 0 ? cav : sold, Hp = 8000, MaxHp = 8000, Pos = new V2(-2.1f + (i % 4) * 1.4f, 1.4f + (i / 4) * 1.5f) });
+            yield return WaitReal(0.35f);
+            hud.OpenAutoHostModalForQa();
+            yield return WaitReal(0.45f);
+            yield return Snap("sc_03_battle_host_modal_trial");
+            hud.ClosePanel();
+            yield return WaitReal(0.20f);
+
+            // 4. 战场：吴校长托管 · 第 2 次升级全天托管确认弹窗（1/2 鎏金进度条 + 观影豪礼联动）
+            s.HostTrialUsed = 1;
+            s.AdHostDayCount = 1;
+            s.HostFullDay = 0;
+            s.HostBoostUntil = 0;
+            if (s.Task != null && s.Task.Length > (int)Act.Ad) s.Task[(int)Act.Ad] = 2;
+            hud.OpenAutoHostModalForQa();
+            yield return WaitReal(0.45f);
+            yield return Snap("sc_04_battle_host_modal_ad");
+            hud.ClosePanel();
+            yield return WaitReal(0.20f);
+
+            // 5. 战场：吴校长托管全天生效态 + 45连斩同屏极限防重叠检验（左4枚六角钮 + 翠玉状态铭牌 + 45连斩 + 4★觉醒乡亲）
+            s.HostFullDay = Profile.Today;
+            s.AdHostDayCount = 2;
+            _battle.AutoHostOn = true;
+            b.Combo = 45;
+            b.ComboTier = 2;
+            b.ComboT = 4.2f;
+            b.ComboFrenzyT = 3.0f;
+            b.Slots[0].Unit = new Unit { Id = 9611, Hero = HeroId.WuSong, Star = 4, Cd = 0.5f };
+            b.Slots[1].Unit = new Unit { Id = 9612, Hero = HeroId.HuaRong, Star = 4, Cd = 0.5f };
+            _battle.SyncAllSlotsForQa();
+            yield return WaitReal(0.45f);
+            yield return Snap("sc_05_battle_host_active");
+            yield return WaitReal(0.20f);
+        }
+
+        /// <summary>v1.3.1 业界顶级宋风常驻主城底栏视觉与动效连拍验收（5签全态 + 4签新手态 + 滑移御台/手风琴/扫光星屑过渡帧）。</summary>
+        IEnumerator NavBarQaShots()
+        {
+            _autoSkill = -1;
+            Sfx.On = false;
+            Sfx.Music = false;
+
+            var s = Meta.ExpectedSave(12);
+            s.Cleared = 12;
+            s.Selected = 12;
+            s.Day = Profile.Today;
+            s.TutorialDone = 1;
+            s.GuideStage = Meta.GuideLoopDone;
+            s.GuideFlags = ~0;
+            s.Tokens = 5;
+            s.Copper = 15000;
+            s.Iron = 60;
+            s.HeroLv[(int)HeroId.HuaRong] = 8;
+            s.HeroLv[(int)HeroId.WuSong] = 8;
+            s.HeroLv[(int)HeroId.LinChong] = 8;
+            s.HeroLv[(int)HeroId.LingZhen] = 8;
+            s.Lineup = new[] { (int)HeroId.WuSong, (int)HeroId.HuaRong, (int)HeroId.LinChong, (int)HeroId.LingZhen };
+            Profile.Use(s);
+
+            // 1. 主城「守村」中位核心态
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(0.65f);
+            yield return Snap("nav_01_battle_active");
+
+            // 2. 切至「供销社」最左位（检验左如意见角衔接与隔棱自适应淡出）
+            _home.SetTab(HomeScreen.TabShop);
+            yield return WaitReal(0.55f);
+            yield return Snap("nav_02_shop_active");
+
+            // 3. 切至「乡亲」二号位
+            _home.SetTab(HomeScreen.TabHero);
+            yield return WaitReal(0.55f);
+            yield return Snap("nav_03_hero_active");
+
+            // 4. 切至「村长」四号位（检验浅色羊皮纸背景上的对比度与御台破檐层次）
+            _home.SetTab(HomeScreen.TabForge);
+            yield return WaitReal(0.55f);
+            yield return Snap("nav_04_forge_active");
+
+            // 5. 切至「村委」最右位（检验右如意见角与满地图融合）
+            _home.SetTab(HomeScreen.TabFort);
+            yield return WaitReal(0.55f);
+            yield return Snap("nav_05_fort_active");
+
+            // 6. 物理弹簧过渡连拍（供销社 -> 守村：0.025s 启滑、0.065s 中段扫光+星屑、0.155s 落地微弹）
+            _home.SetTab(HomeScreen.TabBattle);
+            yield return WaitReal(0.35f);
+            _home.NavBar.SimulateTransitionForQa(HomeScreen.TabShop, HomeScreen.TabBattle, 0.025f);
+            yield return new WaitForEndOfFrame();
+            Shot("nav_07_motion_t1");
+            _home.NavBar.SimulateTransitionForQa(HomeScreen.TabShop, HomeScreen.TabBattle, 0.065f);
+            yield return new WaitForEndOfFrame();
+            Shot("nav_08_motion_t2");
+            _home.NavBar.SimulateTransitionForQa(HomeScreen.TabShop, HomeScreen.TabBattle, 0.155f);
+            yield return new WaitForEndOfFrame();
+            Shot("nav_09_motion_t3");
+
+            // 7. 新手前 2 关 4 页签均衡手风琴态（隐藏村委）
+            var s4 = Meta.NewSave(Profile.Now);
+            s4.Day = Profile.Today;
+            s4.Cleared = 1;
+            s4.Selected = 2;
+            s4.TutorialDone = 1;
+            s4.GuideStage = Meta.GuideLoopDone;
+            Profile.Use(s4);
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(0.55f);
+            yield return Snap("nav_06_newbie_4tabs");
+        }
+
         IEnumerator SelfCheck()
         {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-navqa") >= 0)
+            {
+                yield return NavBarQaShots();
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-sprintcqa") >= 0)
+            {
+                yield return SprintCQaShots();
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-sprintbqa") >= 0)
+            {
+                yield return SprintBQaShots();
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-sprintaqa") >= 0)
+            {
+                yield return SprintAQaShots();
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-v110qa") >= 0)
+            {
+                Sfx.On = false;
+                Sfx.Music = false;
+                yield return V110QaShots();
+                Application.Quit(0);
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-homeshot") >= 0)
             {
                 Sfx.On = false;
@@ -1157,7 +2103,7 @@ namespace Liangshan
                 Play(Defs.Level(5));
                 while (_battle == null) yield return null;
                 var b = _battle.B;
-                yield return WaitReal(0.55f); // 等第1波官兵走出城门，触发吴用出手施法
+                yield return WaitReal(0.55f); // 等第1波外星人走出城门，触发吴校长出手施法
                 b.Slots[0].Unit = new Unit { Id = 802, Hero = HeroId.WuYong, Star = 1, Cd = 0.05f };
                 b.Slots[4].Unit = new Unit { Id = 801, Hero = HeroId.HuaRong, Star = 2, Cd = 6f };
                 yield return WaitReal(0.32f);
@@ -1257,7 +2203,7 @@ namespace Liangshan
                 while (_battle == null) yield return null;
                 var b = _battle.B;
                 var soldier = Defs.Enemy(EnemyKind.Soldier);
-                // 真实战斗比例验证：左=李逵刀斧斩，中左=凌振炸弹爆炸，中右=公孙胜落雷，右=乔道清细束火焰射线 + 头顶美化小Buff条
+                // 真实战斗比例验证：左=李铁牛刀斧斩，中左=凌焊神炸弹爆炸，中右=孙电工落雷，右=乔道清细束火焰射线 + 头顶美化小Buff条
                 b.Enemies.Add(new Enemy { Id = 951, Def = soldier, Hp = 99999, MaxHp = 99999, Pos = new V2(-2.6f, -0.4f) });
                 b.Enemies.Add(new Enemy { Id = 952, Def = soldier, Hp = 99999, MaxHp = 99999, Pos = new V2(-0.8f, 0.8f) });
                 b.Enemies.Add(new Enemy { Id = 953, Def = soldier, Hp = 99999, MaxHp = 99999, Pos = new V2(1.1f, 1.4f) });
@@ -1296,7 +2242,7 @@ namespace Liangshan
                 var b = _battle.B;
                 var soldier = Defs.Enemy(EnemyKind.Soldier);
 
-                // 1) 左列花荣穿云箭（穿透+2，串联3名敌人），右列解宝倒钩毒叉（穿透+2，串联3名敌人），逐帧连拍验证沿途逐个受击染红爆火花！
+                // 1) 左列华木匠穿云箭（穿透+2，串联3名敌人），右列解宝倒钩毒叉（穿透+2，串联3名敌人），逐帧连拍验证沿途逐个受击染红爆火花！
                 b.Perks["huarong_3"] = 1;
                 b.Perks["xiebao_2"] = 1;
                 b.Choices = new[] { Defs.Perk("huarong_0") };
@@ -1403,7 +2349,7 @@ namespace Liangshan
                     float ey = 2.0f + (i / 5) * 0.58f;
                     b.Enemies.Add(new Enemy { Id = 950 + i, Def = i % 3 == 0 ? shield : soldier, Hp = 80000, MaxHp = 80000, Pos = new V2(ex, ey) });
                 }
-                // 还原用户截图布局：左一、左二、右三双侧边缘解珍射出连发巨箭，右侧凌振投炸弹，检验所有巨箭起点在弓弦、轨迹走路面、受击火花100%落在怪胸口！
+                // 还原用户截图布局：左一、左二、右三双侧边缘解珍射出连发巨箭，右侧凌焊神投炸弹，检验所有巨箭起点在弓弦、轨迹走路面、受击火花100%落在怪胸口！
                 b.Slots[1].Unit = new Unit { Id = 710, Hero = HeroId.XieZhen, Star = 3, Cd = 0.04f };
                 b.Slots[4].Unit = new Unit { Id = 711, Hero = HeroId.XieZhen, Star = 2, Cd = 0.06f };
                 b.Slots[5].Unit = new Unit { Id = 712, Hero = HeroId.HuaRong, Star = 2, Cd = 0.08f };
@@ -1460,7 +2406,62 @@ namespace Liangshan
                 MetaUi.ForgeSlot(_home.Layer, 0, null, true);
                 yield return WaitReal(0.5f);
                 Shot("ui_equip_wash");
+                yield return WaitReal(0.2f);
+                MetaEquipUi.SmithCraftModal(_home.Layer);
+                yield return WaitReal(0.6f);
+                Shot("ui_smith_craft");
                 yield return WaitReal(0.3f);
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-tomeshot") >= 0)
+            {
+                Sfx.On = false;
+                Sfx.Music = false;
+                var s = Profile.S;
+                s.PageLv = 0;
+                s.Pages = 23;
+                s.Copper = 12000;
+                ShowHome(HomeScreen.TabForge);
+                yield return WaitReal(0.6f);
+                MetaUi.Tome(_home.Layer);
+                yield return WaitReal(0.7f);
+                Shot("ui_tome");
+                yield return WaitReal(0.3f);
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-sweepshot") >= 0)
+            {
+                Sfx.On = false;
+                Sfx.Music = false;
+                var s = Profile.S;
+                s.Cleared = 1;
+                s.Stamina = 40;
+                s.SweepUsed = 1;
+                s.AdSweep = 0;
+                ShowHome(HomeScreen.TabBattle);
+                yield return WaitReal(0.6f);
+                MetaUi.Idle(_home.Layer);
+                yield return WaitReal(0.7f);
+                Shot("ui_sweep_after1");
+                yield return WaitReal(0.3f);
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-recruitshot") >= 0)
+            {
+                Sfx.On = false;
+                Sfx.Music = false;
+                var s = Profile.S;
+                s.SkipRecruitAnim = 0;
+                s.HeroLv[(int)HeroId.HuaRong] = Mathf.Max(1, s.HeroLv[(int)HeroId.HuaRong]);
+                ShowHome(HomeScreen.TabShop);
+                yield return WaitReal(0.5f);
+                MetaUi.RecruitResult(_home.Layer, new List<Pull> { new Pull { Hero = HeroId.HuaRong, Shards = 10, New = false } });
+                yield return WaitReal(1.8f);
+                Shot("ui_recruit_skill");
+                yield return WaitReal(0.2f);
                 Application.Quit(0);
                 yield break;
             }
@@ -1507,6 +2508,22 @@ namespace Liangshan
                     yield return FxBurst(new[] { HeroId.LinChong, HeroId.GuanSheng, HeroId.ZhuWu, HeroId.GongSun }, "fxb");
                 }
                 yield return FxBurst(new[] { HeroId.ShiXiu, HeroId.GuanSheng, HeroId.LiKui, HeroId.WuSong }, "fxc", true);
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-featureqa") >= 0)
+            {
+                Sfx.On = false;
+                Sfx.Music = false;
+                yield return FeatureQaShots();
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-pubqashot") >= 0)
+            {
+                Sfx.On = false;
+                Sfx.Music = false;
+                yield return PubPhase1QaShots();
                 Application.Quit(0);
                 yield break;
             }

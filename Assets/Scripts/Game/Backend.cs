@@ -1,9 +1,14 @@
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#define LIANGSHAN_WX
+#endif
 using System;
 using System.Collections;
-using System.Reflection;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
+#if LIANGSHAN_WX
+using WeChatWASM;
+#endif
 
 namespace Liangshan
 {
@@ -26,6 +31,7 @@ namespace Liangshan
     {
         public string token;
         public string userId;
+        public string unionId;
         public string platform;
         public long expiresAt;
         public bool exists;
@@ -33,9 +39,11 @@ namespace Liangshan
         public CloudPayload payload;
         public CloudRemote remote;
         public bool joined;
+        public long joinTime;
         public int dayLikes;
         public int dayComments;
         public int dayPosts;
+        public int dataCount;
     }
 
     [Serializable]
@@ -74,16 +82,53 @@ namespace Liangshan
         {
             public string token;
             public string userId;
+            public string unionId;
             public string platform;
             public long expiresAt;
         }
 
         static StoredToken _tok;
+        static bool _announced;
+        static bool _loggingIn;
+        static string _loginErr;
+        static string _activeBaseUrl = CloudConfig.BaseUrl;
 
         public static string UserId => _tok != null ? _tok.userId : "";
+        /// <summary>微信/抖音开放平台跨游戏统一标识（绑定开放平台并满足条件时由 login 透传）。</summary>
+        public static string UnionId => _tok != null && !string.IsNullOrEmpty(_tok.unionId) ? _tok.unionId : "";
+        /// <summary>当前构建是否为微信真机环境。</summary>
+        public static bool IsWechatRuntime => UseWx;
+
+        /// <summary>
+        /// 强制走一次云端 login 刷新 token 与 unionId（例如刚绑定开放平台或刚关注公众号后，避免 7 天本地缓存屏蔽新下发的 unionId）。
+        /// 仅覆盖成功的新凭证，不会清空现有账号态或影响本地存档。
+        /// </summary>
+        public static IEnumerator ForceRelogin(Action<string> done)
+        {
+            while (_loggingIn) yield return null;
+            _loggingIn = true;
+            string err = null;
+            yield return LoginOnce(e => err = e);
+            _loggingIn = false;
+            done?.Invoke(err);
+        }
+        /// <summary>云账号已经确定失败，设置页不要再停在「获取中」。</summary>
+        public static bool LoginFailed { get; private set; }
+        public static bool LoggingIn => _loggingIn;
+        public static string LastError { get; private set; }
+        /// <summary>拿到 userId 时通知一次。设置页和主页名字可能比登录更早画出来。</summary>
+        public static event Action AccountReady;
+        /// <summary>这次登录失败，而且手里还没有账号。</summary>
+        public static event Action AccountFailed;
+        /// <summary>本地 token 被清空（登出或 401 重登前）。</summary>
+        public static event Action AccountCleared;
 
         static bool UseDy => !Application.isEditor && DouyinBridge.IsDouyin;
-        static bool UseWx => !Application.isEditor && !DouyinBridge.IsDouyin && WxType() != null;
+#if LIANGSHAN_WX
+        static bool UseWx => !DouyinBridge.IsDouyin;
+#else
+        static bool UseWx => false;
+#endif
         static string PlatformCode => UseDy ? "dy" : UseWx ? "wx" : "anon";
 
         public static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -91,15 +136,57 @@ namespace Liangshan
         public static IEnumerator EnsureToken(Action<string> done)
         {
             long now = NowMs();
-            if (_tok != null && _tok.expiresAt - now > 60000L) { done(null); yield break; }
+            if (_tok != null && !string.IsNullOrEmpty(_tok.userId) && _tok.expiresAt - now > 60000L)
+            {
+                Announce("memory");
+                done(null);
+                yield break;
+            }
             StoredToken cached = LoadToken();
             if (cached != null && cached.expiresAt - now > 60000L)
             {
                 _tok = cached;
+                Announce("cache");
                 done(null);
                 yield break;
             }
+            if (_loggingIn)
+            {
+                while (_loggingIn) yield return null;
+                done(_loginErr);
+                yield break;
+            }
 
+            _loggingIn = true;
+            _loginErr = null;
+            LoginFailed = false;
+
+            string err = null;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                if (attempt > 0) yield return new WaitForSecondsRealtime(1f);
+                err = null;
+                yield return LoginOnce(e => err = e);
+                if (err == null)
+                {
+                    LastError = null;
+                    _loggingIn = false;
+                    _loginErr = null;
+                    done(null);
+                    yield break;
+                }
+                Debug.LogWarning($"[Backend] login attempt {attempt + 1} failed: {err}");
+            }
+
+            LastError = err;
+            _loginErr = err;
+            _loggingIn = false;
+            FailLogin();
+            done(err);
+        }
+
+        static IEnumerator LoginOnce(Action<string> done)
+        {
             var body = new LoginBody { platform = PlatformCode };
             if (UseDy)
             {
@@ -117,14 +204,11 @@ namespace Liangshan
                         body.code = rawCode.Substring(0, sep);
                         body.anonymousCode = rawCode.Substring(sep + 1);
                     }
-                    else
-                    {
-                        body.code = rawCode;
-                    }
+                    else body.code = rawCode;
                 }
-                else
+                else if (!string.IsNullOrEmpty(fail))
                 {
-                    Debug.LogWarning("[Backend] tt.login gave no code, use dy scoped anonId: " + (fail ?? "timeout"));
+                    Debug.LogWarning("[Backend] tt.login fallback to anonId: " + fail);
                 }
             }
             else if (UseWx)
@@ -145,23 +229,55 @@ namespace Liangshan
 
             long status = 0;
             CloudReply reply = null;
-            yield return Post(CloudConfig.LoginPath, JsonUtility.ToJson(body), null, (s, r) => { status = s; reply = r; });
-            if (status != 200 || reply == null || !reply.ok || reply.data == null || string.IsNullOrEmpty(reply.data.token))
+            string netErr = null;
+            yield return PostWithError(CloudConfig.LoginPath, JsonUtility.ToJson(body), null, (s, r, e) => { status = s; reply = r; netErr = e; });
+            if (status != 200 || reply == null || !reply.ok || reply.data == null || string.IsNullOrEmpty(reply.data.token) || string.IsNullOrEmpty(reply.data.userId))
             {
-                done(Describe(status, reply));
+                string desc = Describe(status, reply);
+                if (status == 0 && !string.IsNullOrEmpty(netErr)) desc += " (" + netErr + ")";
+                done(desc);
                 yield break;
             }
             _tok = new StoredToken
             {
                 token = reply.data.token,
-                userId = reply.data.userId ?? "",
+                userId = reply.data.userId,
+                unionId = reply.data.unionId ?? "",
                 platform = string.IsNullOrEmpty(reply.data.platform) ? body.platform : reply.data.platform,
                 expiresAt = reply.data.expiresAt
             };
             PlayerPrefs.SetString(CloudConfig.TokenKey, JsonUtility.ToJson(_tok));
             PlayerPrefs.Save();
-            Debug.Log("[Backend] login ok userId=" + _tok.userId);
+            LogLocalIdentity("login");
+            Announce("login");
             done(null);
+        }
+
+        static void LogLocalIdentity(string source)
+        {
+            if (_tok == null || string.IsNullOrEmpty(_tok.userId)) return;
+            string uid = _tok.userId;
+            int cut = uid.IndexOf(':');
+            string openId = cut >= 0 && cut < uid.Length - 1 ? uid.Substring(cut + 1) : uid;
+            string unionText = string.IsNullOrEmpty(_tok.unionId) ? "(none)" : _tok.unionId;
+            Debug.Log($"[Identity] source={source} platform={_tok.platform} openId={openId} userId={uid} unionId={unionText}");
+        }
+
+        static void Announce(string source)
+        {
+            if (string.IsNullOrEmpty(UserId)) return;
+            LoginFailed = false;
+            if (_announced) return;
+            _announced = true;
+            if (source != "login") LogLocalIdentity(source);
+            AccountReady?.Invoke();
+        }
+
+        static void FailLogin()
+        {
+            if (!string.IsNullOrEmpty(UserId)) return;
+            LoginFailed = true;
+            AccountFailed?.Invoke();
         }
 
         public static IEnumerator Call(string path, string json, Action<long, CloudReply, string> done)
@@ -206,7 +322,9 @@ namespace Liangshan
         public static void ClearToken()
         {
             _tok = null;
+            _announced = false;
             PlayerPrefs.DeleteKey(CloudConfig.TokenKey);
+            AccountCleared?.Invoke();
         }
 
         public static bool HookHide(Action hide)
@@ -218,25 +336,94 @@ namespace Liangshan
                 DouyinBridge.AppHidden += hide;
                 return true;
             }
-            var wx = WxType();
-            if (wx == null) return false;
-            MethodInfo method = null;
-            foreach (var m in wx.GetMethods())
-                if (m.Name == "OnHide" && m.GetParameters().Length == 1) { method = m; break; }
-            if (method == null) return false;
-            var cbType = method.GetParameters()[0].ParameterType;
-            if (!cbType.IsGenericType) return false;
-            var arg = cbType.GetGenericArguments()[0];
-            typeof(Backend).GetMethod(nameof(HookHideOf), BindingFlags.NonPublic | BindingFlags.Static)
-                .MakeGenericMethod(arg)
-                .Invoke(null, new object[] { method, hide });
+#if LIANGSHAN_WX
+            WX.OnHide(_ => hide());
             return true;
+#else
+            return false;
+#endif
         }
 
-        static void HookHideOf<T>(MethodInfo method, Action hide)
+        public static bool HookShow(Action show)
         {
-            Action<T> cb = _ => hide();
-            method.Invoke(null, new object[] { cb });
+            if (Application.isEditor || show == null) return false;
+            if (DouyinBridge.IsDouyin)
+            {
+                DouyinBridge.Init();
+                DouyinBridge.AppShown += show;
+                return true;
+            }
+#if LIANGSHAN_WX
+            WX.OnShow(_ => show());
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        /// <summary>
+        /// 统一 JSON POST：优先走工作室标准 request 合法域名（BaseUrl = *.service.tcloudbase.com），
+        /// 仅在请求被域名校验拦截或底层断链（status == 0）时自动回退到 AltUrl，并记住当前会话可用域名。
+        /// </summary>
+        public static IEnumerator PostJson(string path, string json, string token, int timeoutSec, Action<long, string, string> done)
+        {
+            string primary = string.IsNullOrEmpty(_activeBaseUrl) ? CloudConfig.BaseUrl : _activeBaseUrl;
+            long status = 0;
+            string text = null;
+            string netErr = null;
+            yield return PostRawOnce(primary + path, json, token, timeoutSec, (s, t, e) => { status = s; text = t; netErr = e; });
+            if (status == 0)
+            {
+                string fallback = primary == CloudConfig.BaseUrl ? CloudConfig.AltUrl : CloudConfig.BaseUrl;
+                if (!string.IsNullOrEmpty(fallback) && fallback != primary)
+                {
+                    Debug.LogWarning($"[Backend] {primary}{path} unreachable (status=0, err={netErr}), fallback to {fallback}");
+                    long fbStatus = 0;
+                    string fbText = null;
+                    string fbErr = null;
+                    yield return PostRawOnce(fallback + path, json, token, timeoutSec, (s, t, e) => { fbStatus = s; fbText = t; fbErr = e; });
+                    if (fbStatus > 0)
+                    {
+                        _activeBaseUrl = fallback;
+                        status = fbStatus;
+                        text = fbText;
+                        netErr = fbErr;
+                    }
+                    else if (!string.IsNullOrEmpty(fbErr))
+                    {
+                        netErr = string.IsNullOrEmpty(netErr) ? fbErr : (netErr + " | fallback: " + fbErr);
+                    }
+                }
+            }
+            done(status, text, netErr);
+        }
+
+        static IEnumerator PostRawOnce(string url, string json, string token, int timeoutSec, Action<long, string, string> done)
+        {
+            using (var req = new UnityWebRequest(url, "POST"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json ?? "{}"));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(token)) req.SetRequestHeader("Authorization", "Bearer " + token);
+                req.timeout = timeoutSec > 0 ? timeoutSec : CloudConfig.RequestTimeoutSec;
+                yield return req.SendWebRequest();
+                done(req.responseCode, req.downloadHandler != null ? req.downloadHandler.text : null, req.error);
+            }
+        }
+
+        static IEnumerator PostWithError(string path, string json, string token, Action<long, CloudReply, string> done)
+        {
+            yield return PostJson(path, json, token, CloudConfig.RequestTimeoutSec, (status, text, netErr) =>
+            {
+                CloudReply reply = null;
+                if (!string.IsNullOrEmpty(text))
+                {
+                    try { reply = JsonUtility.FromJson<CloudReply>(text); }
+                    catch (Exception) { reply = null; }
+                }
+                done(status, reply, netErr);
+            });
         }
 
         static IEnumerator Post(string path, string json, string token, Action<long, CloudReply> done)
@@ -255,16 +442,7 @@ namespace Liangshan
 
         static IEnumerator PostText(string path, string json, string token, Action<long, string> done)
         {
-            using (var req = new UnityWebRequest(CloudConfig.BaseUrl + path, "POST"))
-            {
-                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json ?? "{}"));
-                req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Content-Type", "application/json");
-                if (!string.IsNullOrEmpty(token)) req.SetRequestHeader("Authorization", "Bearer " + token);
-                req.timeout = CloudConfig.RequestTimeoutSec;
-                yield return req.SendWebRequest();
-                done(req.responseCode, req.downloadHandler != null ? req.downloadHandler.text : null);
-            }
+            yield return PostJson(path, json, token, CloudConfig.RequestTimeoutSec, (status, text, _) => done(status, text));
         }
 
         static StoredToken LoadToken()
@@ -274,7 +452,7 @@ namespace Liangshan
             StoredToken t;
             try { t = JsonUtility.FromJson<StoredToken>(raw); }
             catch (Exception) { return null; }
-            if (t == null || string.IsNullOrEmpty(t.token)) return null;
+            if (t == null || string.IsNullOrEmpty(t.token) || string.IsNullOrEmpty(t.userId)) return null;
             if (!string.IsNullOrEmpty(t.platform) && t.platform != PlatformCode) return null;
             return t;
         }
@@ -295,65 +473,21 @@ namespace Liangshan
             return (reply.code ?? ("HTTP " + status)) + " " + (reply.error ?? "");
         }
 
-        static Type WxType() => Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX");
-
         static void WxLogin(Action<string> ok, Action<string> fail)
         {
-            var wx = WxType();
-            MethodInfo method = null;
-            if (wx != null)
-                foreach (var m in wx.GetMethods())
-                    if (m.Name == "Login" && m.GetParameters().Length == 1) { method = m; break; }
-            if (method == null)
+#if LIANGSHAN_WX
+            try
             {
-                fail("not minigame");
-                return;
+                WX.Login(new LoginOption
+                {
+                    success = r => ok(r != null ? r.code : null),
+                    fail = e => fail(e != null && !string.IsNullOrEmpty(e.errMsg) ? e.errMsg : "wx.login fail"),
+                });
             }
-            var optType = method.GetParameters()[0].ParameterType;
-            var successType = MemberType(optType, "success");
-            var failType = MemberType(optType, "fail");
-            if (successType == null || failType == null || !successType.IsGenericType || !failType.IsGenericType)
-            {
-                fail("wx.login signature");
-                return;
-            }
-            typeof(Backend).GetMethod(nameof(WxLoginOf), BindingFlags.NonPublic | BindingFlags.Static)
-                .MakeGenericMethod(successType.GetGenericArguments()[0], failType.GetGenericArguments()[0])
-                .Invoke(null, new object[] { method, ok, fail });
-        }
-
-        static void WxLoginOf<TOk, TFail>(MethodInfo method, Action<string> ok, Action<string> fail)
-        {
-            var optType = method.GetParameters()[0].ParameterType;
-            var opt = Activator.CreateInstance(optType);
-            Action<TOk> success = r => ok(MemberString(r, "code"));
-            Action<TFail> failure = e => fail(MemberString(e, "errMsg") ?? "wx.login fail");
-            SetMember(opt, "success", success);
-            SetMember(opt, "fail", failure);
-            method.Invoke(null, new object[] { opt });
-        }
-
-        static Type MemberType(Type type, string name)
-        {
-            var f = type.GetField(name);
-            if (f != null) return f.FieldType;
-            var p = type.GetProperty(name);
-            return p != null ? p.PropertyType : null;
-        }
-
-        static void SetMember(object obj, string name, object value)
-        {
-            var f = obj.GetType().GetField(name);
-            if (f != null) { f.SetValue(obj, value); return; }
-            obj.GetType().GetProperty(name)?.SetValue(obj, value);
-        }
-
-        static string MemberString(object obj, string name)
-        {
-            if (obj == null) return null;
-            var f = obj.GetType().GetField(name);
-            if (f != null) return f.GetValue(obj) as string;
-            return obj.GetType().GetProperty(name)?.GetValue(obj) as string;
+            catch (Exception e) { fail(e.Message); }
+#else
+            fail("not minigame");
+#endif
         }
     }
 }

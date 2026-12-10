@@ -39,8 +39,9 @@ namespace Liangshan
                 string art = Defs.Hero(ids[i]).Art;
                 Art.Late(this, art, () =>
                 {
+                    if (this == null || _clip == null || k >= _clip.Length) return;
                     var fr = Art.Frames(art);
-                    _clip[k] = fr.Length >= 4 ? fr : null;
+                    _clip[k] = fr != null && fr.Length >= 4 ? fr : null;
                 });
             }
             _stage = gameObject.AddComponent<AttackStage>();
@@ -61,7 +62,7 @@ namespace Liangshan
         void Update()
         {
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-            if (_ids == null || _ids.Length == 0 || _boss == null) return;
+            if (_ids == null || _ids.Length == 0 || _heroes == null || _boss == null || _layer == null || _stage == null || _def == null) return;
             Pose(dt);
             if (_castAt >= 0f)
             {
@@ -84,7 +85,11 @@ namespace Liangshan
 
         int Launch(int i)
         {
+            if (_ids == null || _heroes == null || _stage == null || _boss == null
+                || i < 0 || i >= _ids.Length || i >= _heroes.Length || _heroes[i] == null)
+                return 1;
             var d = Defs.Hero(_ids[i]);
+            if (d == null) return 1;
             int n = Mathf.Clamp(Mathf.Max(1, d.Count), 1, 5);
             if (d.Chan > 0f && d.Tick > 0f) n = Mathf.Clamp(Mathf.RoundToInt(d.Chan / d.Tick), 1, 5);
             if (d.Coef <= 0f) n = 1;
@@ -97,7 +102,7 @@ namespace Liangshan
                 float spread = (k - (n - 1) * 0.5f) * 26f;
                 _stage.Fire(d.Id, d.Shot, from + perp * spread * 0.25f, to + perp * spread, 0.14f + k * 0.08f);
             }
-            if (_clip[i] != null)
+            if (_clip != null && i < _clip.Length && _clip[i] != null && _clip[i].Length > 0)
             {
                 _atk[i] = 0f;
                 _hold[i] = 0.44f + Mathf.Max(0, n - 1) * 0.08f;
@@ -108,11 +113,12 @@ namespace Liangshan
         /// <summary>出手时先蓄力帧再攻击帧，打完回到待机呼吸。节拍和战场格子同一套。</summary>
         void Pose(float dt)
         {
-            for (int i = 0; i < _heroes.Length; i++)
+            if (_heroes == null || _clip == null) return;
+            for (int i = 0; i < _heroes.Length && i < _clip.Length; i++)
             {
                 var img = _heroes[i];
                 var clip = _clip[i];
-                if (img == null || clip == null) continue;
+                if (img == null || clip == null || clip.Length == 0) continue;
                 float age = _atk[i];
                 if (age >= 0f)
                 {
@@ -122,12 +128,13 @@ namespace Liangshan
                 bool on = age >= 0f && age < _hold[i];
                 int frame = HeroPose.Frame(Time.unscaledTime, i, on && age < 0.22f, on && age >= 0.22f);
                 var spr = clip[frame % clip.Length];
-                if (img.sprite != spr) img.sprite = spr;
+                if (spr != null && img.sprite != spr) img.sprite = spr;
             }
         }
 
         Vector2 Point(RectTransform rt, Vector2 nudge)
         {
+            if (_layer == null || rt == null) return nudge;
             return (Vector2)_layer.InverseTransformPoint(rt.TransformPoint(rt.rect.center)) + nudge;
         }
     }

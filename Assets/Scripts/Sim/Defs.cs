@@ -14,12 +14,7 @@ namespace Liangshan.Sim
     public enum Role { Archer, Bomber, Mage, Fighter, Support, Control }
 
     /// <summary>强化、被动的效果种类。数值含义见 Defs.EffText。</summary>
-    public enum Eff
-    {
-        Dmg, Speed, Count, Area, Chain, Crit, Stun, Slow, Elite, UltCd, UltPow, Range, Split,
-        Aura, Coin, Fly, Cav, Surge, Top, Blast, Burn, Vuln, Reach, Shatter, Exec, Resonance,
-        Conduct, Refract,
-    }
+    public enum Eff { Dmg, Speed, Count, Area, Chain, Crit, Stun, Slow, Elite, UltCd, UltPow, Range, Split, Aura, Coin, Fly, Cav, Surge, Top, Blast, Burn, Vuln, Reach, Shatter, Exec, Resonance, Conduct, Refract }
 
     /// <summary>强化卡的类型：数值（纯加成）、取舍（有代价，同组互斥）、质变（改变攻击方式）、进阶（要先有对应质变）。</summary>
     public enum PerkKind { Value, Trade, Morph, Adv }
@@ -44,7 +39,8 @@ namespace Liangshan.Sim
         public string Element = "物理";
 
         /// <summary>
-        /// 技能：弹道种类、每发伤害系数（村长攻击力的倍数）、冷却秒数、射程（近战才有限制）。
+        /// 技能：弹道种类、每发伤害系数（乡亲攻击力的倍数）、冷却秒数、射程（近战才有限制）。
+        /// 冷却按职业拉开：射手约 2 秒一轮齐射，战士 3~4 秒一套连击，炮手 5 秒，控制 6 秒，法师 12~15 秒一次持续施法，辅助 18~28 秒一次加持。
         /// </summary>
         public ShotKind Shot;
         public float Coef, Interval, Range = 99, Radius = 0.4f, Knock, Stun, StunChance, Slow;
@@ -56,10 +52,10 @@ namespace Liangshan.Sim
         public string Proj;
         public bool ProjSpin;
         public float ProjSize = 1f;
-        /// <summary>穿透递增伤害、天生持续灼烧/辣毒倍率、是否附带 60% 减疗。</summary>
+        /// <summary>穿透递增伤害（如花荣每穿 1 怪增伤 18%）、天生持续灼烧/毒素倍率、是否附带 60% 减疗。</summary>
         public float PierceGrow, Dot;
         public bool AntiHeal;
-        /// <summary>奇人持续施法：持续秒数、每跳间隔；Coef 是每跳的伤害。</summary>
+        /// <summary>法师持续施法：持续秒数、每跳间隔；Coef 是每跳的伤害。</summary>
         public float Chan, Tick;
         /// <summary>辅助的技能：不打伤害，给友军加持。BuffV 是效果量。</summary>
         public UltKind? Buff;
@@ -71,7 +67,7 @@ namespace Liangshan.Sim
         public float UltCoef, UltCd, UltRadius = 1.6f, UltStun;
         public int UltN = 1;
 
-        /// <summary>10 级解锁的绝技/被动。</summary>
+        /// <summary>10 级解锁的被动。</summary>
         public string PassiveName;
         public Eff PassiveEff;
         public float PassiveV;
@@ -86,11 +82,11 @@ namespace Liangshan.Sim
         public bool Carry => Kind != Sim.Role.Support;
         public string RarityName => Rarity >= 4 ? "传说" : Rarity == 3 ? "史诗" : "稀有";
         public bool HasUlt => Rarity >= 4;
-        /// <summary>每秒对单体的期望输出（× 攻击力），战力估算与数值表核验用（持续施法英雄在施法期内即同步读秒 Interval 冷却，真实周期为 Max(Interval, Chan)）。</summary>
+        /// <summary>每秒对单体的期望输出（× 攻击力），战力估算与数值表核验用（持续施法按真实冷却周期计）。</summary>
         public float Dps => Buff.HasValue ? 0 : Coef * Count * (Chan > 0 ? Chan / Tick : 1f) / System.Math.Max(Interval, Chan + 0.1f);
     }
 
-    public enum StageMode { Main, Daily, Escort }
+    public enum StageMode { Main, Daily, Escort, Coop }
 
     /// <summary>一波的兵种配比：累计阈值，Base + Grow × 波次，From 波起出现。</summary>
     public struct TroopMix
@@ -122,7 +118,7 @@ namespace Liangshan.Sim
         public string Title => Mode == StageMode.Main ? $"第{No}关 · {Name}" : Name;
         public string BossName => Defs.Enemy(BossKind).Name;
         public bool IsChapterBoss => Index == 5 || Index == 10;
-        /// <summary>本关主统领（逢5/10关为守关大首领，普通关为第4波领军精英统领，用于村口展示与敌情）。</summary>
+        /// <summary>本关主统领（逢5/10关为守关大首领，普通关为第4波领军精英统领，用于城门前展示与敌情）。</summary>
         public EnemyKind LeaderKind => BossWave > 0 ? BossKind : (EliteKinds != null && EliteKinds.Length > 0 ? EliteKinds[0] : EnemyKind.Elite);
         public string BuffText => BuffRole.HasValue ? $"{Defs.RoleName(BuffRole.Value)}伤害 +{(int)(BuffPct * 100 + 0.5f)}%" : "";
     }
@@ -144,17 +140,17 @@ namespace Liangshan.Sim
         public string Name, Art, Desc;
         public float Hp, Speed, WallDps, Size;
         public int Coin;
-        /// <summary>远程兵停在这条线上放光弹，不贴防线。</summary>
+        /// <summary>远程兵停在这条线上放箭，不贴墙。</summary>
         public float StopY;
         public EnemyRank Rank;
         public bool Flying;
-        /// <summary>受物理伤害减免；受奇人能量（电、火、风、水、磁）伤害加成；被射手克制。</summary>
+        /// <summary>受物理伤害减免；受法术（火、雷、风）伤害加成；被射手克制。</summary>
         public float PhysResist, MagicWeak, ArcherWeak;
         public bool Big => Rank != EnemyRank.Minion;
         public bool IsBoss => Rank == EnemyRank.Boss;
     }
 
-    /// <summary>乡亲专属强化。Star 为满星额外技能，只在合成满星时三选一；Ult 是传说乡亲的「大招」卡，Finisher 是史诗/稀有的「奥义」卡。</summary>
+    /// <summary>乡亲专属强化。Star 为满星额外技能，只在合成满星时三选一；Ult 是传说「大招」卡；Finisher 是非传说「奥义」卡。</summary>
     public sealed class PerkDef
     {
         public string Id, Name, Desc;
@@ -167,12 +163,24 @@ namespace Liangshan.Sim
         /// <summary>乡亲等级解锁的选项：1 = 5 级解锁选项，2 = 20 级解锁选项，3 = 15 级解锁专属选项；没到等级不进卡池。</summary>
         public int Opt;
         public PerkKind Kind;
-        /// <summary>取舍卡的代价（V2 为负）或双词条副加成。</summary>
+        /// <summary>取舍卡的代价（V2 为负）。</summary>
         public bool Has2;
         public Eff Eff2;
         public float V2;
         /// <summary>进阶卡的前置强化；同一乡亲 Group 相同的卡只能拿一张。</summary>
         public string Req, Group;
+        /// <summary>v1.1.0 L4 职业通用阵营词条：场上存在对应职业乡亲即可进池，对全队该职业乡亲同时生效。</summary>
+        public bool RoleGeneric;
+        public Role GenericRole;
+    }
+
+    /// <summary>v1.1.0 第 3 波「智多星锦囊」局内随机天胡奇遇。</summary>
+    public enum BoonKind { None = 0, CheapHaste = 1, FreeStarUp = 2, CritBurn = 3 }
+
+    public sealed class BoonDef
+    {
+        public BoonKind Kind;
+        public string Name, Tag, Desc, Icon;
     }
 
     /// <summary>战场坐标：1 单位 = 设计稿 100 像素，原点在 1080×1920 正中，y 朝上。</summary>
@@ -183,9 +191,9 @@ namespace Liangshan.Sim
         public const float FrontRowY = -3.85f;
         public const float StopY = -3.05f;
         public const float SpawnY = 7.9f;
-        /// <summary>出了舱口、走过这条线才会被锁定，让外星军先涌进场地。</summary>
+        /// <summary>出了寨门、走过这条线才会被锁定，让外星军先涌进场地。</summary>
         public const float EngageY = 5.2f;
-        /// <summary>全村集合的半圆声波范围：圆心在防线中点，半径到战场左右边，只朝上。</summary>
+        /// <summary>全村集合的黄半圆：圆心在防线中点，半径到战场左右边，只朝上。点选范围和实际命中用同一条。</summary>
         public static bool InLordRange(V2 p)
         {
             float dx = p.X;
@@ -194,13 +202,13 @@ namespace Liangshan.Sim
             return dx * dx + dy * dy <= HalfW * HalfW;
         }
 
-        /// <summary>冲击波从防线中点出手，锋面一路飞到半圆边上。</summary>
+        /// <summary>剑气从寨墙中点出手，刃口一路飞到半圆边上。</summary>
         public static readonly V2 LordOrigin = new V2(0f, WallRowY);
 
-        /// <summary>冲击波锋面从老村长扫到 p 的秒数。伤害和画面都按这个时刻落下。</summary>
+        /// <summary>刃口从村长扫到 p 的秒数。伤害和画面都按这个时刻落下。</summary>
         public static float LordHitDelay(V2 p) => (p - LordOrigin).Len / Defs.LordWaveSpeed;
 
-        /// <summary>冲击波整段飞行时间：锋面到半圆边。</summary>
+        /// <summary>剑气整段飞行时间：刃口到半圆边。</summary>
         public static float LordFlightTime => HalfW / Defs.LordWaveSpeed;
 
         public const float SlotGap = 1.36f;
@@ -209,7 +217,7 @@ namespace Liangshan.Sim
         public const float RoadHalfW = 2.85f;
         public static readonly float[] GateX = { -3.05f, 3.05f };
 
-        /// <summary>按纵坐标收束村口大路半宽。</summary>
+        /// <summary>按纵坐标收束石板路半宽：刚出城门时对齐门洞，踏上大路后严格留在两侧路肩以内。</summary>
         public static float RoadMaxX(float y, float size = 1f)
         {
             float road = System.Math.Max(0.8f, RoadHalfW - size * 0.22f);
@@ -230,7 +238,9 @@ namespace Liangshan.Sim
     public static class Defs
     {
         /// <summary>
-        /// 伤害系数 Coef 是乡亲攻击力的倍数（村长初始攻击 50）。每位乡亲四技能体系，数值对标最新平衡设计。
+        /// 伤害系数 Coef 是乡亲攻击力的倍数（村长初始攻击 50）。每位乡亲一个带冷却的技能，冷却越长单次越重，
+        /// 同稀有度各职业每秒输出相近：射手单体稳定，战士近身爆发，炮手、法师吃范围，控制伤害低但控场，辅助不打伤害只加持。
+        /// 稀有度越高同职业输出约高两成；传说乡亲另有大招，要在局内强化里抽到才解锁。
         /// </summary>
         public static readonly HeroDef[] Heroes =
         {
@@ -658,6 +668,91 @@ namespace Liangshan.Sim
         /// <summary>
         /// 按六大职业特性定制取舍卡、流派质变→进阶链与阵容战术卡。
         /// </summary>
+        public static readonly PerkDef[] RoleGenericPerks = BuildRoleGenericPerks();
+
+        /// <summary>v1.1.0 L4 六大职业通用阵营词条池（12 张高品质跨乡亲联动卡）。</summary>
+        public static string RoleCampName(Role r)
+        {
+            switch (r)
+            {
+                case Sim.Role.Archer: return "神射队";
+                case Sim.Role.Fighter: return "硬汉营";
+                case Sim.Role.Bomber: return "爆破组";
+                case Sim.Role.Mage: return "奇人班";
+                case Sim.Role.Control: return "控场队";
+                default: return "后勤组";
+            }
+        }
+
+        public static readonly BoonDef[] Boons =
+        {
+            new BoonDef
+            {
+                Kind = BoonKind.CheapHaste, Name = "拖拉机拉货", Tag = "狂飙铺场",
+                Desc = "12 秒内全村攻速 +30%\n且摇人能量币享 8 折特惠！", Icon = "ic_speed_2x",
+            },
+            new BoonDef
+            {
+                Kind = BoonKind.FreeStarUp, Name = "全村摇人", Tag = "天降升星",
+                Desc = "场上星级最低的 2 位乡亲\n立刻免费直升 +1 星！", Icon = "ic_star",
+            },
+            new BoonDef
+            {
+                Kind = BoonKind.CritBurn, Name = "爆椒连环", Tag = "爆屏灼烧",
+                Desc = "20 秒内所有暴击引爆\n烈焰溅射 (+24% 范围伤)！", Icon = "fx_fireball",
+            },
+        };
+
+        public static BoonDef BoonOf(BoonKind k)
+        {
+            for (int i = 0; i < Boons.Length; i++) if (Boons[i].Kind == k) return Boons[i];
+            return Boons[0];
+        }
+
+        static PerkDef[] BuildRoleGenericPerks()
+        {
+            var list = new List<PerkDef>(12);
+            void Gen(string id, Role r, string name, Eff e, float v, Eff e2, float v2, string desc)
+            {
+                list.Add(new PerkDef
+                {
+                    Id = "gen_" + id,
+                    Hero = (HeroId)(-1),
+                    RoleGeneric = true,
+                    GenericRole = r,
+                    Name = name,
+                    Kind = PerkKind.Value,
+                    Eff = e,
+                    V = v,
+                    Has2 = v2 != 0f,
+                    Eff2 = e2,
+                    V2 = v2,
+                    Max = 2,
+                    Weight = 0.42f,
+                    Desc = desc,
+                });
+            }
+            Gen("archer_1", Sim.Role.Archer,  "连珠箭阵", Eff.Speed,  0.22f, Eff.Dmg,   0.18f, "全体射手攻速 +22%\n全体射手伤害 +18%");
+            Gen("archer_2", Sim.Role.Archer,  "穿心夺魄", Eff.Crit,   0.14f, Eff.Elite, 0.30f, "全体射手暴击 +14%\n首领精英伤 +30%");
+            Gen("fighter_1", Sim.Role.Fighter, "血战八方", Eff.Area,   0.24f, Eff.Dmg,   0.24f, "全体战士范围 +24%\n全体战士伤害 +24%");
+            Gen("fighter_2", Sim.Role.Fighter, "斩将破甲", Eff.Speed,  0.20f, Eff.Crit,  0.12f, "全体战士攻速 +20%\n全体战士暴击 +12%");
+            Gen("bomber_1", Sim.Role.Bomber,  "震天重炮", Eff.Area,   0.26f, Eff.Dmg,   0.22f, "炮手爆破范围 +26%\n全体炮手伤害 +22%");
+            Gen("bomber_2", Sim.Role.Bomber,  "连环弹药", Eff.Speed,  0.22f, Eff.Elite, 0.28f, "全体炮手攻速 +22%\n首领精英伤 +28%");
+            Gen("mage_1",   Sim.Role.Mage,    "法海无边", Eff.Dmg,    0.26f, Eff.Chain, 1f,    "全体奇人伤害 +26%\n能量连锁穿透 +1");
+            Gen("mage_2",   Sim.Role.Mage,    "疾雷咒印", Eff.Speed,  0.22f, Eff.Crit,  0.12f, "奇人施法提速 +22%\n全体奇人暴击 +12%");
+            Gen("ctrl_1",   Sim.Role.Control, "冻骨封路", Eff.Slow,   0.28f, Eff.Area,  0.22f, "全体控制效果 +28%\n控场范围 +22%");
+            Gen("ctrl_2",   Sim.Role.Control, "趁虚破阵", Eff.Speed,  0.24f, Eff.Dmg,   0.20f, "全体控制攻速 +24%\n全体控制伤害 +20%");
+            Gen("sup_1",    Sim.Role.Support, "大喇叭鼓劲", Eff.UltPow, 0.28f, Eff.Speed, 0.18f, "全体辅助加持 +28%\n号令回转 +18%");
+            Gen("sup_2",    Sim.Role.Support, "全村一心", Eff.Aura,   0.30f, Eff.UltCd, 0.15f, "全体辅助光环 +30%\n技能冷却 -15%");
+            return list.ToArray();
+        }
+
+        /// <summary>
+        /// 按六大职业特性定制取舍卡、流派质变→进阶链与阵容战术卡：
+        /// 1) 所有取舍卡税后乘算净收益严格达到 +70%~+82%（显著高于普通卡），20级免除负面代价；
+        /// 2) 射手与战士/炮手/法术单发英雄的多重取舍卡 100% 拉平为「数量+2，单次伤-25%」，彻底消除职业双标与同池完爆；
+        /// 3) 法师与辅助全池零「攻速」字样，各自拥有超导雷链、光束折射、风眼千刃、军师破阵等纯正职业进化线。
+        /// </summary>
         static void AddPlays(List<PerkDef> list, HeroDef d, string key)
         {
             string n = d.Noun ?? "攻击";
@@ -852,7 +947,7 @@ namespace Liangshan.Sim
             return e == Eff.Dmg ? c.PerkDmgBoost : e == Eff.Area ? c.PerkAreaBoost : e == Eff.Speed ? c.PerkSpeedBoost : e == Eff.Crit ? c.PerkCritBoost : 1f;
         }
 
-        /// <summary>5 级解锁的「爆发」；20 级解锁的「最强」。</summary>
+        /// <summary>5 级解锁的「爆发」：每次出手有几率打出巨型一击；15 级起触发率再加、必定暴击。20 级解锁的「最强」：场上星级最高的那一位加伤害。</summary>
         public static float SurgeChance => Balance.Current.Combat.SurgeChance;
         public static float SurgeDmg => Balance.Current.Combat.SurgeDmg;
         public static float SurgePlusChance => Balance.Current.Combat.SurgePlusChance;
@@ -1077,45 +1172,58 @@ namespace Liangshan.Sim
         public static PerkDef Perk(string id)
         {
             foreach (var p in Perks) if (p.Id == id) return p;
+            foreach (var p in RoleGenericPerks) if (p.Id == id) return p;
             return null;
         }
 
-        /// <summary>合成星级曲线。</summary>
+        /// <summary>
+        /// 合成星级曲线（对标《永远的蔚蓝星球》实测黄金衰减律）：
+        /// 1→2 星伤害整整翻倍（2.0x，零损耗腾格子，开局双 2 星性价比最高）；
+        /// 3 星基础 3.30x（约理论值 82.5%，靠解锁 3 星核心形态质变与放大强化词条拉开上限）；
+        /// 4 星满星觉醒 4.20x（合体巨型猛将 + 免费触发一次满星专属三选一 + 吃满「众星捧月 / 最强一击 / 大招与三合一奥义」乘区）。
+        /// </summary>
         public static float[] StarMul => Balance.Current.Combat.StarMul;
         public static float[] StarSpeed => Balance.Current.Combat.StarSpeed;
-        /// <summary>奇人的「数量」强化：每级持续施法多这么多秒。</summary>
+        /// <summary>法师的「数量」强化：每级持续施法多这么多秒。</summary>
         public const float ChanPerCount = 0.75f;
 
-        /// <summary>1 星即具备完整职业出招节奏。</summary>
+        /// <summary>1 星即具备完整职业出招节奏，不再拆成按星级递增的冗长排队连击；多发弹幕由局内强化词条自由构筑。</summary>
         public static int ShotsAt(HeroDef d, int star) => System.Math.Max(1, d.Count);
 
         /// <summary>灼烧/中毒持续秒数、每跳间隔；破绽持续秒数。</summary>
         public const float BurnDur = 3f, BurnEvery = 0.5f, VulnDur = 4f;
 
         public static float WaveTime => Balance.Current.WaveStage.WaveTime;
+        /// <summary>清场后自然衔接下一波，无需漫长空等或倒计时弹框。</summary>
         public static float WaveMinTime => Balance.Current.WaveStage.WaveMinTime;
         public static float ClearBreath => Balance.Current.WaveStage.ClearBreath;
+        /// <summary>一股兵最多在这么几秒内全部出门。</summary>
         public const float PackSpreadMax = 4.2f;
 
+        /// <summary>一波分多股逐步涌出，行军连贯自然，不扎堆成团。</summary>
         public static (float at, float share)[] WavePacks(int wave) => wave <= 2
             ? new[] { (0.3f, 0.55f), (6.5f, 0.45f) }
             : new[] { (0.3f, 0.38f), (5.8f, 0.34f), (11.5f, 0.28f) };
 
-        /// <summary>老村长的战斗技能：自动释放，超分贝冲击波朝面前的外星军推过去（第1波尾声首放救场）。</summary>
+        /// <summary>村长的战斗技能：自动释放，剑气朝面前的人推过去（第1波尾声首放救场，避免开场替乡亲清屏）。</summary>
         public const string LordSkillName = "全村集合";
         public static float LordPctBase => Balance.Current.Combat.LordPctBase;
         public static float LordCdBase => Balance.Current.Combat.LordCdBase;
         public static float LordFirstCast => Balance.Current.Combat.LordFirstCast;
+        /// <summary>剑气刃口每秒走的格数（由数值管理中心 Combat.LordWaveSpeed 统一调控）。</summary>
         public static float LordWaveSpeed => Balance.Current.Combat.LordWaveSpeed;
+        /// <summary>全局武器弹道与刀剑枪斧特效节奏倍率（由数值管理中心统一调控）。</summary>
         public static float ProjPace => Balance.Current.Combat.ProjPace;
         public static float VfxPace => Balance.Current.Combat.VfxPace;
         public static float MinAtkInterval => Balance.Current.Combat.MinAtkInterval;
         public static float BeamFlowSpeed => Balance.Current.Combat.BeamFlowSpeed;
+        /// <summary>冷却转满时剑气够不着人，最多再等这么久；再没人就空过这一轮，圈重新转，不能停在满圈上。</summary>
         public const float LordHold = 2.5f;
         public static int SummonsPerSlot => Balance.Current.Economy.SummonsPerSlot;
         public static int EnhanceUnlockSummons => Balance.Current.Economy.EnhanceUnlockSummons;
         public const int LevelsPerChapter = 10;
 
+        /// <summary>第 n+1 次召唤的价格：严格按召唤价格表取值，不走线性外推（超出表长时维持最后一格价格）。</summary>
         public static int SummonCost(int n)
         {
             var tbl = Balance.Current.Economy.SummonTable;
@@ -1123,6 +1231,7 @@ namespace Liangshan.Sim
             return tbl[System.Math.Max(0, System.Math.Min(n, tbl.Length - 1))];
         }
 
+        /// <summary>第 n+1 次局内强化的价格：严格按强化价格表取值，不走线性递增（超出表长时维持最后一格价格）。</summary>
         public static int EnhanceCost(int n)
         {
             var tbl = Balance.Current.Economy.EnhanceTable;
@@ -1130,8 +1239,10 @@ namespace Liangshan.Sim
             return tbl[System.Math.Max(0, System.Math.Min(n, tbl.Length - 1))];
         }
 
+        /// <summary>波次同种怪血量斜率：10波怪量暴涨近10倍、单怪血量涨约1.04倍，不买词条中后期崩盘，买齐词条爽快割草。</summary>
         public static float HpScale(int wave) => 1f + Balance.Current.WaveStage.HpScaleSlope * (wave - 1);
 
+        /// <summary>小兵「厚度」：前4波平滑收敛过渡（杜绝第3波比第1波脆的倒挂，开场1星需多击点杀）。</summary>
         public static float Tough(int wave)
         {
             var ws = Balance.Current.WaveStage;
@@ -1142,6 +1253,7 @@ namespace Liangshan.Sim
 
         public static float Bulk => Balance.Current.WaveStage.Bulk;
 
+        /// <summary>击杀赏银：全波次按面板赏银恒定直掉（默认倍率 1.0、波次涨幅 0，不做局内波次兵种加成，所见即所得）。</summary>
         public static int KillCoin(EnemyDef def, int wave, float coinAura)
         {
             var eco = Balance.Current.Economy;
@@ -1151,24 +1263,29 @@ namespace Liangshan.Sim
             return System.Math.Max(0, (int)System.Math.Round(raw * (1f + coinAura)));
         }
 
+        /// <summary>每撑过/击退一波发放的守城军饷（w 为刚刚完成的波次 1..Waves-1）。</summary>
         public static int WaveClearBonus(int completedWave)
         {
             var eco = Balance.Current.Economy;
             return System.Math.Max(0, eco.WaveBonusBase + eco.WaveBonusPerWave * completedWave);
         }
 
+        /// <summary>首领血量压过阶段线时爆出的钱袋金币。</summary>
         public static int BossPhaseDropCoin(int wave)
         {
             var eco = Balance.Current.Economy;
             return System.Math.Max(0, eco.BossDropCoinBase + eco.BossDropCoinPerWave * wave);
         }
 
+        /// <summary>每波小兵数：对标《永远的蔚蓝星球》割草曲线（第 1 波 10 只 → 第 10 波 95 只，共 482 只）。</summary>
         public static int WaveCount(int wave)
         {
             var ws = Balance.Current.WaveStage;
             var wc = ws.WaveCounts;
             return wave <= wc.Length ? wc[System.Math.Max(1, wave) - 1] : wc[wc.Length - 1] + ws.WaveCountOverflowStep * (wave - wc.Length);
         }
+
+        // ---------------- 关卡渐进兵种编排（每关仅出 2~3 种小兵，新兵种逐关解锁、波内逐步登场） ----------------
 
         static TroopMix T(EnemyKind k, int from)
         {
@@ -1193,10 +1310,16 @@ namespace Liangshan.Sim
 
         public static readonly TroopMix[] Mix1 = { T(EnemyKind.Shield, 2), T(EnemyKind.Cavalry, 4) };
 
+        /// <summary>
+        /// 按关卡精细编排本关兵种（不含基础官兵）：
+        /// 第1~2关仅 1 种特色兵（共2种小兵），后续每关精选 2 种互补特色兵（共3种小兵）；
+        /// 新外星军随关卡逐个首次亮相，波次内第1波纯官兵、第2波出副兵A、第4波出副兵B，绝不一窝蜂涌出六七种怪。
+        /// </summary>
         static TroopMix[] StageTroops(int n)
         {
             switch (n)
             {
+                // 第一章 金沙滩：逐关解锁 盾兵(1) → 骑兵(2) → 弩手(3) → 恶犬(4) → 水鬼(5)
                 case 1: return new[] { T(EnemyKind.Shield, 3) };
                 case 2: return new[] { T(EnemyKind.Cavalry, 2) };
                 case 3: return new[] { T(EnemyKind.Shield, 2), T(EnemyKind.Crossbow, 4) };
@@ -1208,6 +1331,7 @@ namespace Liangshan.Sim
                 case 9: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Diver, 4) };
                 case 10: return new[] { T(EnemyKind.Shield, 2), T(EnemyKind.Crossbow, 4) };
 
+                // 第二章 三打祝家庄：逐关解锁 庄客(11) → 鹰隼(12) → 藤牌手(14)
                 case 11: return new[] { T(EnemyKind.Farmer, 2), T(EnemyKind.Shield, 4) };
                 case 12: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Farmer, 4) };
                 case 13: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Cavalry, 4) };
@@ -1219,6 +1343,7 @@ namespace Liangshan.Sim
                 case 19: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Shield, 4) };
                 case 20: return new[] { T(EnemyKind.Rattan, 2), T(EnemyKind.Crossbow, 4) };
 
+                // 第三章 夜打曾头市：逐关解锁 铁甲兵(21) → 斥候(23) → 敢死刀手(25) → 妖道(27)
                 case 21: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Crossbow, 4) };
                 case 22: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Hawk, 4) };
                 case 23: return new[] { T(EnemyKind.Scout, 2), T(EnemyKind.Cavalry, 4) };
@@ -1230,6 +1355,7 @@ namespace Liangshan.Sim
                 case 29: return new[] { T(EnemyKind.Scout, 2), T(EnemyKind.Berserker, 4) };
                 case 30: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Berserker, 4) };
 
+                // 第四章 大破连环马：逐关解锁 火药兵(31) → 力士(33) → 连环马精英(34) → 投石车(36)
                 case 31: return new[] { T(EnemyKind.FireBomb, 2), T(EnemyKind.Cavalry, 4) };
                 case 32: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.FireBomb, 4) };
                 case 33: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Crossbow, 4) };
@@ -1241,6 +1367,7 @@ namespace Liangshan.Sim
                 case 39: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Brute, 4) };
                 case 40: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Catapult, 4) };
 
+                // 第五章 三败高太尉：逐关解锁 孔明灯(42)，精选双兵种高阶战术组合
                 case 41: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Diver, 4) };
                 case 42: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Lantern, 3) };
                 case 43: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Hawk, 4) };
@@ -1250,14 +1377,182 @@ namespace Liangshan.Sim
                 case 47: return new[] { T(EnemyKind.Berserker, 2), T(EnemyKind.Lantern, 4) };
                 case 48: return new[] { T(EnemyKind.Scout, 2), T(EnemyKind.FireBomb, 4) };
                 case 49: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Taoist, 4) };
-                default: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Armored, 4) };
+                case 50: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Armored, 4) };
+
+                // 第六章 两赢童贯（51~55 重甲破盾阵→荐法师/火器；56~60 飞禽火器袭→荐射手/控制）
+                case 51: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Shield, 4) };
+                case 52: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Rattan, 4) };
+                case 53: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Armored, 4) };
+                case 54: return new[] { T(EnemyKind.Rattan, 2), T(EnemyKind.Taoist, 4) };
+                case 55: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Brute, 4) };
+                case 56: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Lantern, 4) };
+                case 57: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.FireBomb, 4) };
+                case 58: return new[] { T(EnemyKind.Lantern, 2), T(EnemyKind.Crossbow, 4) };
+                case 59: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Scout, 4) };
+                case 60: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Hawk, 4) };
+
+                // 第七章 威震辽国（61~65 铁骑狂飙阵→荐控制/战士；66~70 天门妖道阵→荐法师/射手）
+                case 61: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Scout, 4) };
+                case 62: return new[] { T(EnemyKind.Berserker, 2), T(EnemyKind.Cavalry, 4) };
+                case 63: return new[] { T(EnemyKind.Scout, 2), T(EnemyKind.Diver, 4) };
+                case 64: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Berserker, 4) };
+                case 65: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.FireBomb, 4) };
+                case 66: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Taoist, 3) };
+                case 67: return new[] { T(EnemyKind.Catapult, 2), T(EnemyKind.Taoist, 4) };
+                case 68: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Lantern, 4) };
+                case 69: return new[] { T(EnemyKind.Rattan, 2), T(EnemyKind.Catapult, 4) };
+                case 70: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Taoist, 4) };
+
+                // 第八章 平定田虎（71~75 漫天飞雕阵→荐射手；76~80 巨灵重锤阵→荐战士/火器）
+                case 71: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Crossbow, 4) };
+                case 72: return new[] { T(EnemyKind.Lantern, 2), T(EnemyKind.Hawk, 3) };
+                case 73: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Taoist, 4) };
+                case 74: return new[] { T(EnemyKind.Lantern, 2), T(EnemyKind.Cavalry, 4) };
+                case 75: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Lantern, 3) };
+                case 76: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Shield, 4) };
+                case 77: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Rattan, 4) };
+                case 78: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Catapult, 4) };
+                case 79: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.FireBomb, 4) };
+                case 80: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Armored, 4) };
+
+                // 第九章 挥师淮西（81~85 水陆奇袭阵→荐火器/控制；86~90 重装投石阵→荐法师/战士）
+                case 81: return new[] { T(EnemyKind.Diver, 2), T(EnemyKind.FireBomb, 4) };
+                case 82: return new[] { T(EnemyKind.Scout, 2), T(EnemyKind.FireBomb, 3) };
+                case 83: return new[] { T(EnemyKind.Diver, 2), T(EnemyKind.Berserker, 4) };
+                case 84: return new[] { T(EnemyKind.FireBomb, 2), T(EnemyKind.Cavalry, 4) };
+                case 85: return new[] { T(EnemyKind.Diver, 2), T(EnemyKind.FireBomb, 3) };
+                case 86: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Catapult, 3) };
+                case 87: return new[] { T(EnemyKind.Rattan, 2), T(EnemyKind.Catapult, 3) };
+                case 88: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Taoist, 3) };
+                case 89: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Catapult, 4) };
+                case 90: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Catapult, 3) };
+
+                // 第十章 决战方腊（91~95 八骠空地阵→荐射手/控制；96~100 清溪终局阵→全维综合大考）
+                case 91: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Hawk, 3) };
+                case 92: return new[] { T(EnemyKind.Lantern, 2), T(EnemyKind.Berserker, 3) };
+                case 93: return new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.FireBomb, 3) };
+                case 94: return new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Lantern, 3) };
+                case 95: return new[] { T(EnemyKind.Berserker, 2), T(EnemyKind.Hawk, 3) };
+                case 96: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Taoist, 3) };
+                case 97: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Catapult, 3) };
+                case 98: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Lantern, 3) };
+                case 99: return new[] { T(EnemyKind.Brute, 2), T(EnemyKind.FireBomb, 3) };
+                case 100: return new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Catapult, 3) };
+                default: return StageTroopsEx(n);
             }
         }
 
+        /// <summary>101~200 关十章主题兵种组合：按章区分海战、山岭飞禽、重甲铁骑、京畿攻城、奇门妖道与巅峰混编。</summary>
+        static TroopMix[] StageTroopsEx(int n)
+        {
+            int ch = (n - 101) / LevelsPerChapter; // 0..9 对应第11~20章
+            int i = (n - 1) % LevelsPerChapter;    // 0..9 对应章内第1~10关
+            switch (ch)
+            {
+                case 0: // 第11章 东征海寇（水鬼+火器/弩手）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Diver, 2), T(EnemyKind.Crossbow, 3) },
+                        1 => new[] { T(EnemyKind.Diver, 2), T(EnemyKind.FireBomb, 3) },
+                        2 => new[] { T(EnemyKind.Rattan, 2), T(EnemyKind.Diver, 3) },
+                        3 => new[] { T(EnemyKind.FireBomb, 2), T(EnemyKind.Catapult, 3) },
+                        _ => new[] { T(EnemyKind.Diver, 2), T(EnemyKind.Lantern, 3) },
+                    };
+                case 1: // 第12章 血战太行（鹰隼+孔明灯+力士）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Lantern, 3) },
+                        1 => new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Hawk, 3) },
+                        2 => new[] { T(EnemyKind.Lantern, 2), T(EnemyKind.Taoist, 3) },
+                        3 => new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Berserker, 3) },
+                        _ => new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Lantern, 3) },
+                    };
+                case 2: // 第13章 铁甲破金（重甲+铁骑+投石）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Cavalry, 3) },
+                        1 => new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Berserker, 3) },
+                        2 => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Brute, 3) },
+                        3 => new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Catapult, 3) },
+                        _ => new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Armored, 3) },
+                    };
+                case 3: // 第14章 决战汴梁（重甲+投石+妖道）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Catapult, 3) },
+                        1 => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Taoist, 3) },
+                        2 => new[] { T(EnemyKind.Catapult, 2), T(EnemyKind.FireBomb, 3) },
+                        3 => new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Taoist, 3) },
+                        _ => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Lantern, 3) },
+                    };
+                case 4: // 第15章 奇门八阵（妖道+飞灯+藤牌）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Taoist, 2), T(EnemyKind.Lantern, 3) },
+                        1 => new[] { T(EnemyKind.Rattan, 2), T(EnemyKind.Taoist, 3) },
+                        2 => new[] { T(EnemyKind.Scout, 2), T(EnemyKind.Lantern, 3) },
+                        3 => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Taoist, 3) },
+                        _ => new[] { T(EnemyKind.Taoist, 2), T(EnemyKind.Hawk, 3) },
+                    };
+                case 5: // 第16章 漠北扫穴（铁骑+斥候+狂战）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Scout, 3) },
+                        1 => new[] { T(EnemyKind.Berserker, 2), T(EnemyKind.Cavalry, 3) },
+                        2 => new[] { T(EnemyKind.Scout, 2), T(EnemyKind.Hawk, 3) },
+                        3 => new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.FireBomb, 3) },
+                        _ => new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Berserker, 3) },
+                    };
+                case 6: // 第17章 剑指西夏（火器+投石+重弩）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.FireBomb, 2), T(EnemyKind.Catapult, 3) },
+                        1 => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.FireBomb, 3) },
+                        2 => new[] { T(EnemyKind.Crossbow, 2), T(EnemyKind.Catapult, 3) },
+                        3 => new[] { T(EnemyKind.FireBomb, 2), T(EnemyKind.Lantern, 3) },
+                        _ => new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Catapult, 3) },
+                    };
+                case 7: // 第18章 南海平波（水鬼+空军+藤牌）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Diver, 2), T(EnemyKind.Hawk, 3) },
+                        1 => new[] { T(EnemyKind.Rattan, 2), T(EnemyKind.Lantern, 3) },
+                        2 => new[] { T(EnemyKind.Diver, 2), T(EnemyKind.Taoist, 3) },
+                        3 => new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.FireBomb, 3) },
+                        _ => new[] { T(EnemyKind.Diver, 2), T(EnemyKind.Catapult, 3) },
+                    };
+                case 8: // 第19章 聚义问鼎（巨力士+铁甲+精锐快攻）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Armored, 3) },
+                        1 => new[] { T(EnemyKind.Berserker, 2), T(EnemyKind.Brute, 3) },
+                        2 => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Catapult, 3) },
+                        3 => new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Taoist, 3) },
+                        _ => new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.Brute, 3) },
+                    };
+                default: // 第20章 天罡绝巅（全维终局高阶混编）
+                    return (i % 5) switch
+                    {
+                        0 => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Lantern, 3) },
+                        1 => new[] { T(EnemyKind.Cavalry, 2), T(EnemyKind.FireBomb, 3) },
+                        2 => new[] { T(EnemyKind.Brute, 2), T(EnemyKind.Taoist, 3) },
+                        3 => new[] { T(EnemyKind.Hawk, 2), T(EnemyKind.Catapult, 3) },
+                        _ => new[] { T(EnemyKind.Armored, 2), T(EnemyKind.Catapult, 3) },
+                    };
+            }
+        }
+
+        /// <summary>
+        /// 按 50 关章节与兵种特色精细编排精英统领（对标《永远的蔚蓝星球》）：
+        /// - 普通关（非 5 倍数）：返回 [第4波守关主精英, 第9波压轴副精英]，相邻关卡主统领不重复；
+        /// - 首领关（逢 5 / 10）：第4波由大首领亲自坐镇，此处返回 [第9波压轴副将精英]。
+        /// 9 种精英在 5 大章节逐章亮相，与本关小怪克制属性呼应！
+        /// </summary>
         static EnemyKind[] StageElites(int n)
         {
             switch (n)
             {
+                // 第一章 金沙滩：禁军教头(1) + 水军统制(4亮相) + 神臂弩统领(8预告)
                 case 1:  return new[] { EnemyKind.Elite, EnemyKind.Elite };
                 case 2:  return new[] { EnemyKind.CrossbowCapt, EnemyKind.Elite };
                 case 3:  return new[] { EnemyKind.Elite, EnemyKind.CrossbowCapt };
@@ -1269,6 +1564,7 @@ namespace Liangshan.Sim
                 case 9:  return new[] { EnemyKind.WaterChief, EnemyKind.Elite };
                 case 10: return new[] { EnemyKind.Elite };
 
+                // 第二章 三打祝家庄：神臂弩统领 + 披甲金雕王(12随鹰隼亮相)
                 case 11: return new[] { EnemyKind.CrossbowCapt, EnemyKind.Elite };
                 case 12: return new[] { EnemyKind.GoldenEagle, EnemyKind.CrossbowCapt };
                 case 13: return new[] { EnemyKind.CrossbowCapt, EnemyKind.GoldenEagle };
@@ -1280,6 +1576,7 @@ namespace Liangshan.Sim
                 case 19: return new[] { EnemyKind.GoldenEagle, EnemyKind.WaterChief };
                 case 20: return new[] { EnemyKind.CrossbowCapt };
 
+                // 第三章 夜打曾头市：铁浮屠重卫(21随铁甲亮相) + 护法妖师(26/27随妖道亮相)
                 case 21: return new[] { EnemyKind.IronPagoda, EnemyKind.CrossbowCapt };
                 case 22: return new[] { EnemyKind.GoldenEagle, EnemyKind.IronPagoda };
                 case 23: return new[] { EnemyKind.IronPagoda, EnemyKind.WaterChief };
@@ -1291,6 +1588,7 @@ namespace Liangshan.Sim
                 case 29: return new[] { EnemyKind.IronPagoda, EnemyKind.HighPriest };
                 case 30: return new[] { EnemyKind.HighPriest };
 
+                // 第四章 大破连环马：连环铁骑(31) + 背嵬巨力士(33随力士亮相)
                 case 31: return new[] { EnemyKind.ChainHorse, EnemyKind.IronPagoda };
                 case 32: return new[] { EnemyKind.IronPagoda, EnemyKind.ChainHorse };
                 case 33: return new[] { EnemyKind.GiantBrute, EnemyKind.ChainHorse };
@@ -1302,6 +1600,7 @@ namespace Liangshan.Sim
                 case 39: return new[] { EnemyKind.ChainHorse, EnemyKind.IronPagoda };
                 case 40: return new[] { EnemyKind.GiantBrute };
 
+                // 第五章 三败高太尉：神火轰天车(41压轴登场) + 全精英轮番会战
                 case 41: return new[] { EnemyKind.FireCart, EnemyKind.WaterChief };
                 case 42: return new[] { EnemyKind.GoldenEagle, EnemyKind.FireCart };
                 case 43: return new[] { EnemyKind.FireCart, EnemyKind.GoldenEagle };
@@ -1311,10 +1610,96 @@ namespace Liangshan.Sim
                 case 47: return new[] { EnemyKind.GiantBrute, EnemyKind.GoldenEagle };
                 case 48: return new[] { EnemyKind.FireCart, EnemyKind.HighPriest };
                 case 49: return new[] { EnemyKind.IronPagoda, EnemyKind.GiantBrute };
-                default: return new[] { EnemyKind.FireCart };
+                case 50: return new[] { EnemyKind.FireCart };
+
+                // 第六章 两赢童贯：铁浮屠重卫 + 披甲金雕王
+                case 51: return new[] { EnemyKind.IronPagoda, EnemyKind.GiantBrute };
+                case 52: return new[] { EnemyKind.GiantBrute, EnemyKind.IronPagoda };
+                case 53: return new[] { EnemyKind.IronPagoda, EnemyKind.HighPriest };
+                case 54: return new[] { EnemyKind.HighPriest, EnemyKind.IronPagoda };
+                case 55: return new[] { EnemyKind.IronPagoda };
+                case 56: return new[] { EnemyKind.GoldenEagle, EnemyKind.CrossbowCapt };
+                case 57: return new[] { EnemyKind.FireCart, EnemyKind.GoldenEagle };
+                case 58: return new[] { EnemyKind.GoldenEagle, EnemyKind.CrossbowCapt };
+                case 59: return new[] { EnemyKind.ChainHorse, EnemyKind.GoldenEagle };
+                case 60: return new[] { EnemyKind.GoldenEagle };
+
+                // 第七章 威震辽国：连环铁骑 + 护法妖师
+                case 61: return new[] { EnemyKind.ChainHorse, EnemyKind.WaterChief };
+                case 62: return new[] { EnemyKind.GiantBrute, EnemyKind.ChainHorse };
+                case 63: return new[] { EnemyKind.ChainHorse, EnemyKind.GoldenEagle };
+                case 64: return new[] { EnemyKind.FireCart, EnemyKind.ChainHorse };
+                case 65: return new[] { EnemyKind.ChainHorse };
+                case 66: return new[] { EnemyKind.HighPriest, EnemyKind.IronPagoda };
+                case 67: return new[] { EnemyKind.FireCart, EnemyKind.HighPriest };
+                case 68: return new[] { EnemyKind.IronPagoda, EnemyKind.GoldenEagle };
+                case 69: return new[] { EnemyKind.HighPriest, EnemyKind.FireCart };
+                case 70: return new[] { EnemyKind.HighPriest };
+
+                // 第八章 平定田虎：披甲金雕王 + 背嵬巨力士
+                case 71: return new[] { EnemyKind.GoldenEagle, EnemyKind.CrossbowCapt };
+                case 72: return new[] { EnemyKind.CrossbowCapt, EnemyKind.GoldenEagle };
+                case 73: return new[] { EnemyKind.GoldenEagle, EnemyKind.HighPriest };
+                case 74: return new[] { EnemyKind.ChainHorse, EnemyKind.GoldenEagle };
+                case 75: return new[] { EnemyKind.GoldenEagle };
+                case 76: return new[] { EnemyKind.GiantBrute, EnemyKind.IronPagoda };
+                case 77: return new[] { EnemyKind.IronPagoda, EnemyKind.GiantBrute };
+                case 78: return new[] { EnemyKind.FireCart, EnemyKind.IronPagoda };
+                case 79: return new[] { EnemyKind.GiantBrute, EnemyKind.FireCart };
+                case 80: return new[] { EnemyKind.GiantBrute };
+
+                // 第九章 挥师淮西：水军统制 + 神火轰天车
+                case 81: return new[] { EnemyKind.WaterChief, EnemyKind.FireCart };
+                case 82: return new[] { EnemyKind.FireCart, EnemyKind.WaterChief };
+                case 83: return new[] { EnemyKind.WaterChief, EnemyKind.ChainHorse };
+                case 84: return new[] { EnemyKind.ChainHorse, EnemyKind.FireCart };
+                case 85: return new[] { EnemyKind.WaterChief };
+                case 86: return new[] { EnemyKind.FireCart, EnemyKind.IronPagoda };
+                case 87: return new[] { EnemyKind.IronPagoda, EnemyKind.FireCart };
+                case 88: return new[] { EnemyKind.HighPriest, EnemyKind.IronPagoda };
+                case 89: return new[] { EnemyKind.FireCart, EnemyKind.GiantBrute };
+                case 90: return new[] { EnemyKind.FireCart };
+
+                // 第十章 决战方腊：全精英终局会战
+                case 91: return new[] { EnemyKind.ChainHorse, EnemyKind.GoldenEagle };
+                case 92: return new[] { EnemyKind.GoldenEagle, EnemyKind.FireCart };
+                case 93: return new[] { EnemyKind.FireCart, EnemyKind.GoldenEagle };
+                case 94: return new[] { EnemyKind.ChainHorse, EnemyKind.HighPriest };
+                case 95: return new[] { EnemyKind.GoldenEagle };
+                case 96: return new[] { EnemyKind.IronPagoda, EnemyKind.HighPriest };
+                case 97: return new[] { EnemyKind.GiantBrute, EnemyKind.FireCart };
+                case 98: return new[] { EnemyKind.HighPriest, EnemyKind.GoldenEagle };
+                case 99: return new[] { EnemyKind.FireCart, EnemyKind.GiantBrute };
+                case 100: return new[] { EnemyKind.IronPagoda };
+                default: return StageElitesEx(n);
             }
         }
 
+        /// <summary>101~200 关十章精英排布：相邻关主精英绝不重复，首领关（逢5/10）单压轴副将，普通关双精英联防。</summary>
+        static EnemyKind[] StageElitesEx(int n)
+        {
+            int ch = (n - 101) / LevelsPerChapter;
+            int idx = (n - 1) % LevelsPerChapter + 1;
+            EnemyKind[][] pools =
+            {
+                new[] { EnemyKind.WaterChief, EnemyKind.FireCart, EnemyKind.CrossbowCapt, EnemyKind.GoldenEagle }, // 11章
+                new[] { EnemyKind.GoldenEagle, EnemyKind.GiantBrute, EnemyKind.HighPriest, EnemyKind.FireCart },   // 12章
+                new[] { EnemyKind.ChainHorse, EnemyKind.IronPagoda, EnemyKind.GiantBrute, EnemyKind.FireCart },    // 13章
+                new[] { EnemyKind.IronPagoda, EnemyKind.FireCart, EnemyKind.HighPriest, EnemyKind.GiantBrute },    // 14章
+                new[] { EnemyKind.HighPriest, EnemyKind.GoldenEagle, EnemyKind.IronPagoda, EnemyKind.WaterChief }, // 15章
+                new[] { EnemyKind.ChainHorse, EnemyKind.GoldenEagle, EnemyKind.GiantBrute, EnemyKind.FireCart },   // 16章
+                new[] { EnemyKind.FireCart, EnemyKind.CrossbowCapt, EnemyKind.IronPagoda, EnemyKind.HighPriest },  // 17章
+                new[] { EnemyKind.WaterChief, EnemyKind.GoldenEagle, EnemyKind.HighPriest, EnemyKind.FireCart },   // 18章
+                new[] { EnemyKind.GiantBrute, EnemyKind.IronPagoda, EnemyKind.ChainHorse, EnemyKind.HighPriest },  // 19章
+                new[] { EnemyKind.IronPagoda, EnemyKind.FireCart, EnemyKind.GoldenEagle, EnemyKind.HighPriest },   // 20章
+            };
+            var pool = pools[ch % pools.Length];
+            var main = pool[(idx - 1) % pool.Length];
+            var sub = pool[idx % pool.Length];
+            return (idx == 5 || idx == 10) ? new[] { main } : new[] { main, sub };
+        }
+
+        /// <summary>每关都会来的首领，按章节顺序：每章先章中首领，再章末首领。</summary>
         public static readonly EnemyKind[] BossOrder =
         {
             EnemyKind.HeTao, EnemyKind.Boss, EnemyKind.ZhuChaofeng, EnemyKind.Luan, EnemyKind.ZengKui,
@@ -1324,6 +1709,7 @@ namespace Liangshan.Sim
         public sealed class ChapterDef
         {
             public string Name, Bg, Intro;
+            /// <summary>Boss 守第 10 关，MidBoss 守第 5 关。其余关按 BossOrder 轮换，血量仍沿用原来的章节奏。</summary>
             public EnemyKind Boss, MidBoss;
             public TroopMix[] Mix;
             public EnemyKind[] Elites;
@@ -1347,35 +1733,122 @@ namespace Liangshan.Sim
             new ChapterDef { Name = "决战母舰下", Bg = "battle_bg_ch5", Boss = EnemyKind.GaoQiu, MidBoss = EnemyKind.LiuMenglong, Mix = Mix1, Elites = new[] { EnemyKind.ChainHorse },
                 Intro = "外星母舰压顶，全村总动员反击",
                 Levels = new[] { "雷暴村郊", "失重坡道", "激光防线", "信号铁塔", "能量裂谷", "防空土坡", "牵引光柱", "登舰跳板", "母舰舱口", "活捉波波王" } },
+            new ChapterDef { Name = "水库拦截战", Bg = "battle_bg_ch4", Boss = EnemyKind.Luan, MidBoss = EnemyKind.HanTao, Mix = Mix1, Elites = new[] { EnemyKind.IronPagoda },
+                Intro = "外星重甲队突袭村北水库大坝",
+                Levels = new[] { "大坝入口", "泄洪闸口", "渔船码头", "芦苇滩涂", "抽水泵站", "观景土堤", "铁索吊桥", "坝顶雷达", "蓄水主闸", "击退铁甲王" } },
+            new ChapterDef { Name = "县道阻击战", Bg = "battle_bg_ch3", Boss = EnemyKind.HuYan, MidBoss = EnemyKind.ZengKui, Mix = Mix1, Elites = new[] { EnemyKind.ChainHorse },
+                Intro = "外星快艇编队沿县道疾驰逼近",
+                Levels = new[] { "收费岗亭", "加油站点", "乡道弯口", "老砖瓦厂", "粮库大门", "货运驿站", "立交涵洞", "路政哨卡", "县道枢纽", "截断突击舰" } },
+            new ChapterDef { Name = "果园防空战", Bg = "battle_bg_ch2", Boss = EnemyKind.ShiWen, MidBoss = EnemyKind.ZhuChaofeng, Mix = Mix1, Elites = new[] { EnemyKind.GoldenEagle },
+                Intro = "漫天侦察飞碟盘旋十里大果园",
+                Levels = new[] { "苹果坡地", "桃林小径", "梨园仓库", "冷链冷库", "蜂箱林带", "山顶瞭望", "果农晒坪", "灌溉水渠", "防雹炮台", "扫清飞碟群" } },
+            new ChapterDef { Name = "稻田潜航战", Bg = "battle_bg", Boss = EnemyKind.LiuMenglong, MidBoss = EnemyKind.HeTao, Mix = Mix1, Elites = new[] { EnemyKind.WaterChief },
+                Intro = "水陆两栖外星蛙人潜入千亩稻田",
+                Levels = new[] { "秧田浅滩", "机耕泥路", "排灌水闸", "莲藕池塘", "稻草垛群", "田间机井", "育苗大棚", "晒粮水坝", "生态鱼堰", "围剿登陆舰" } },
+            new ChapterDef { Name = "农机总攻战", Bg = "battle_bg_ch5", Boss = EnemyKind.GaoQiu, MidBoss = EnemyKind.Boss, Mix = Mix1, Elites = new[] { EnemyKind.IronPagoda },
+                Intro = "星际先遣主力全线压境，拖拉机方阵迎敌",
+                Levels = new[] { "农机车间", "柴油储库", "焊接广场", "配件仓库", "收割机坪", "高压变电", "村办工厂", "钢铁闸门", "指挥广播", "再挫波波帝" } },
+            new ChapterDef { Name = "渔港伏击战", Bg = "battle_bg", Boss = EnemyKind.LiuMenglong, MidBoss = EnemyKind.HeTao, Mix = Mix1, Elites = new[] { EnemyKind.WaterChief },
+                Intro = "沿海渔村惊现外星海底潜舰",
+                Levels = new[] { "渔船泊位", "晒网广场", "海鲜大排", "灯塔礁石", "防波石堤", "冷藏码头", "盐田埂道", "海监哨塔", "港湾闸口", "镇海守渔港" } },
+            new ChapterDef { Name = "盘山隧道战", Bg = "battle_bg_ch2", Boss = EnemyKind.ShiWen, MidBoss = EnemyKind.ZhuChaofeng, Mix = Mix1, Elites = new[] { EnemyKind.GoldenEagle },
+                Intro = "外星飞碟封锁盘山公路与隧道口",
+                Levels = new[] { "山脚驿站", "盘山发夹", "护坡栈道", "采石老场", "隧道北口", "通风竖井", "山腰茶庄", "观云峭壁", "索道总站", "打通盘山道" } },
+            new ChapterDef { Name = "草原牧场战", Bg = "battle_bg_ch4", Boss = EnemyKind.HuYan, MidBoss = EnemyKind.HanTao, Mix = Mix1, Elites = new[] { EnemyKind.ChainHorse },
+                Intro = "星际掠夺艇企图抢走草原牛羊群",
+                Levels = new[] { "牧民营地", "风车草场", "挤奶工坊", "草料圆垛", "饮水木槽", "木栅围栏", "风电塔林", "草原驿站", "勒勒车阵", "守卫大牧场" } },
+            new ChapterDef { Name = "夜市庙会战", Bg = "battle_bg_ch5", Boss = EnemyKind.GaoQiu, MidBoss = EnemyKind.Boss, Mix = Mix1, Elites = new[] { EnemyKind.IronPagoda },
+                Intro = "元宵灯会夜遭外星机甲突袭",
+                Levels = new[] { "灯笼长街", "舞龙广场", "糖画巷口", "杂技戏棚", "烟花空地", "古戏楼台", "花灯主塔", "牌楼广场", "庙会钟鼓", "灯火退机神" } },
+            new ChapterDef { Name = "地热温泉战", Bg = "battle_bg_ch3", Boss = EnemyKind.Luan, MidBoss = EnemyKind.ZengKui, Mix = Mix1, Elites = new[] { EnemyKind.HighPriest },
+                Intro = "外星熔岩采矿车闯入温泉山谷",
+                Levels = new[] { "温泉入口", "蒸汽管道", "地热电站", "硫磺岩谷", "暖水大池", "竹林栈道", "采暖泵房", "岩浆裂隙", "热能核心", "冰镇熔岩舰" } },
+            new ChapterDef { Name = "梯田云海战", Bg = "battle_bg_ch4", Boss = EnemyKind.HuYan, MidBoss = EnemyKind.HanTao, Mix = Mix1, Elites = new[] { EnemyKind.ChainHorse },
+                Intro = "云海梯田上空降下外星突击舰队",
+                Levels = new[] { "云雾山门", "千层水田", "寨脚吊楼", "竹筒引渠", "晒秋长廊", "鼓楼坪坝", "风雨廊桥", "云顶观台", "梯田枢纽", "守卫云梯田" } },
+            new ChapterDef { Name = "荒漠光伏战", Bg = "battle_bg_ch2", Boss = EnemyKind.ShiWen, MidBoss = EnemyKind.ZhuChaofeng, Mix = Mix1, Elites = new[] { EnemyKind.FireCart },
+                Intro = "外星能量吸盘盯上戈壁光伏基地",
+                Levels = new[] { "光伏阵列", "逆变机房", "治沙草格", "沙漠公路", "胡杨哨站", "储能大仓", "沙丘雷达", "风沙防线", "集控大厅", "保卫太阳能" } },
+            new ChapterDef { Name = "古镇水乡战", Bg = "battle_bg", Boss = EnemyKind.LiuMenglong, MidBoss = EnemyKind.HeTao, Mix = Mix1, Elites = new[] { EnemyKind.WaterChief },
+                Intro = "水乡石桥遭遇外星巨舰强行登陆",
+                Levels = new[] { "青石长街", "乌篷渡口", "老茶馆前", "拱桥咽喉", "油纸伞巷", "酱园晒场", "戏台河岸", "船闸水关", "牌坊中心", "镇守古水乡" } },
+            new ChapterDef { Name = "近地轨道战", Bg = "battle_bg_ch3", Boss = EnemyKind.Luan, MidBoss = EnemyKind.ZengKui, Mix = Mix1, Elites = new[] { EnemyKind.GiantBrute },
+                Intro = "村办土火箭升空，反攻外星前哨站",
+                Levels = new[] { "土法发射", "平流层关", "轨道平台", "卫星残骸", "能量护盾", "补给船坞", "激光走廊", "主炮炮台", "舰桥前门", "攻破前哨站" } },
+            new ChapterDef { Name = "银河村委战", Bg = "battle_bg_ch5", Boss = EnemyKind.GaoQiu, MidBoss = EnemyKind.Boss, Mix = Mix1, Elites = new[] { EnemyKind.IronPagoda },
+                Intro = "终极反击！把幸福村大喇叭插上母舰舰桥",
+                Levels = new[] { "母舰外甲", "跃迁通道", "克隆舱室", "反重力井", "能源矩阵", "战舰机库", "星际大堂", "近卫防线", "王座前厅", "全村凯旋" } },
         };
 
         static readonly int[] BossStageEliteWaves = { 9 };
         static readonly int[] NormalStageEliteWaves = { 4, 9 };
+        static readonly int[] Lv1EliteWaves = { 4 };
+        static readonly int[] Lv2EliteWaves = { 4 };
+        static readonly int[] Lv3EliteWaves = { 4, 6 };
+        static readonly int[] Lv4EliteWaves = { 4, 7 };
         public static float BossPace => Balance.Current.WaveStage.BossPace;
         static readonly Role[] BuffCycle = { Sim.Role.Mage, Sim.Role.Archer, Sim.Role.Fighter, Sim.Role.Bomber, Sim.Role.Control, Sim.Role.Archer, Sim.Role.Mage, Sim.Role.Fighter };
 
+        /// <summary>中后期（51~200关）每 5 关鲜明兵种克制主题，推荐职业与本段小怪弱点一一呼应，引导玩家切换预设阵容破局。</summary>
+        static Role StageCounterRole(int n, int c)
+        {
+            if (n <= 50) return BuffCycle[(n * 3 + c) % BuffCycle.Length];
+            int block = ((n - 51) / 5) % 10; // 循环 10 套五关克制单元，覆盖至 200 关
+            switch (block)
+            {
+                case 0: return n % 2 == 1 ? Role.Mage : Role.Bomber;     // 重甲破盾阵
+                case 1: return n % 10 == 0 ? Role.Bomber : n % 2 == 0 ? Role.Archer : Role.Control; // 飞禽火器袭
+                case 2: return n % 2 == 1 ? Role.Control : Role.Fighter; // 铁骑狂飙阵
+                case 3: return n % 2 == 0 ? Role.Mage : Role.Archer;     // 天门妖道阵
+                case 4: return Role.Archer;                              // 漫天飞雕阵
+                case 5: return n % 2 == 0 ? Role.Fighter : Role.Bomber;  // 巨灵重锤阵
+                case 6: return n % 2 == 1 ? Role.Bomber : Role.Control;  // 水陆奇袭阵
+                case 7: return n % 2 == 0 ? Role.Mage : Role.Fighter;    // 重装投石阵
+                case 8: return n % 2 == 1 ? Role.Archer : Role.Control;  // 八骠空地阵
+                default: return n % 3 == 0 ? Role.Mage : n % 3 == 1 ? Role.Fighter : Role.Bomber; // 终局综合大考
+            }
+        }
+
+        /// <summary>
+        /// 第 n 关（1 起）的敌人血量倍率（对标《永远的蔚蓝星球》百关推进与卡点曲线）：
+        /// 1. 开局第 1 关普通官兵约 175 血（1星射手需3箭、战士/炮手/法师需2击），彻底告别开场一刀秒；
+        /// 2. 紧跟完整局外养成曲线 ExpectedPower(n) 并叠加关间压力斜率，前15关爽推破冰，中后期借克制换阵与稳步养成冲榜。
+        /// </summary>
         static float SmoothStagePower(int n)
         {
+            int maxLv = Chapters.Length * LevelsPerChapter;
             float p0 = Meta.ExpectedPower(System.Math.Max(1, n - 1)) * Meta.ExpectedRoster(System.Math.Max(1, n - 1));
             float p1 = Meta.ExpectedPower(n) * Meta.ExpectedRoster(n);
-            float p2 = Meta.ExpectedPower(System.Math.Min(50, n + 1)) * Meta.ExpectedRoster(System.Math.Min(50, n + 1));
+            float p2 = Meta.ExpectedPower(System.Math.Min(maxLv, n + 1)) * Meta.ExpectedRoster(System.Math.Min(maxLv, n + 1));
             return n == 1 ? p1 : (0.25f * p0 + 0.50f * p1 + 0.25f * p2);
+        }
+
+        static float StageHpRaw(int n)
+        {
+            float raw = HpTune(n) * SmoothStagePower(n) * StageEscalation(n);
+            int idx = (n - 1) % LevelsPerChapter + 1;
+            if (idx == 5) raw *= 1.09f;
+            else if (idx == 10) raw *= 1.15f;
+            return raw;
         }
 
         static float StageHpBase(int n)
         {
             var ws = Balance.Current.WaveStage;
-            float raw = HpTune(n) * SmoothStagePower(n) * StageEscalation(n);
-            int idx = (n - 1) % LevelsPerChapter + 1;
-            if (idx == 5) raw *= 1.07f;
-            else if (idx == 10) raw *= 1.12f;
-            if (n <= 1) return raw;
-            float prev = StageHpBase(n - 1);
-            float minStep = n <= 5 ? ws.StageMinStep1To5 : n <= 15 ? ws.StageMinStep6To15 : ws.StageMinStep16Plus;
-            return System.Math.Max(raw, prev * minStep);
+            int target = System.Math.Max(1, n);
+            float cur = StageHpRaw(1);
+            for (int k = 2; k <= target; k++)
+            {
+                float minStep = k <= 5 ? ws.StageMinStep1To5 : k <= 15 ? ws.StageMinStep6To15 : k <= 100 ? ws.StageMinStep16Plus : ws.StageMinStep101Plus;
+                cur = System.Math.Max(StageHpRaw(k), cur * minStep);
+            }
+            return cur;
         }
 
-        public static float StageHp(int n) => StageHpBase(n) * Balance.Current.WaveStage.GlobalHpMul;
+        public static float StageHp(int n) =>
+            (Levels != null && n >= 1 && n <= Levels.Length)
+                ? Levels[n - 1].HpMul
+                : StageHpBase(n) * Balance.Current.WaveStage.GlobalHpMul;
 
         static float HpTune(int n)
         {
@@ -1383,7 +1856,10 @@ namespace Liangshan.Sim
             return Curve(n, ws.HpTuneStages, ws.HpTuneValues);
         }
 
-        static float StageEscalation(int n) => 1f + 0.26f * System.Math.Min(1f, (n - 1) / 5f) + 0.005f * (n - 1);
+        static float StageEscalation(int n) =>
+            1f + 0.26f * System.Math.Min(1f, (n - 1) / 5f)
+               + 0.005f * System.Math.Min(99, n - 1)
+               + 0.0025f * System.Math.Max(0, n - 100);
 
         static float Curve(int n, float[] xs, float[] ys)
         {
@@ -1396,7 +1872,14 @@ namespace Liangshan.Sim
         public static float StageAtk(int n)
         {
             var ws = Balance.Current.WaveStage;
-            float a = Meta.ExpectedWall(n) * (1.08f + 0.020f * (n - 1)) * ws.GlobalAtkMul;
+            float slope = 1.08f
+                + 0.022f * System.Math.Min(49, n - 1)
+                + 0.014f * System.Math.Min(50, System.Math.Max(0, n - 50))
+                + 0.010f * System.Math.Max(0, n - 100);
+            float a = Meta.ExpectedWall(n) * slope * ws.GlobalAtkMul;
+            // v1.0.12 第2关压缩至 5 波爽局：拆墙伤害微调 0.86×，确保首抽花荣后的休闲新手稳健高血量通关直奔首日十连
+            if (n == 2) a *= 0.86f;
+            // 第4关移速放慢后，白板号会靠多出来的走位时间滚起阵容。拆墙伤害略抬，让摸到寨墙的外星军能把这关压回去。
             if (n == 4) a *= 1.22f;
             return a;
         }
@@ -1424,40 +1907,56 @@ namespace Liangshan.Sim
         {
             var ws = Balance.Current.WaveStage;
             var eco = Balance.Current.Economy;
-            var list = new List<LevelDef>();
+            var list = new List<LevelDef>(Chapters.Length * LevelsPerChapter);
+            float prevHpBase = 0f;
             for (int c = 0; c < Chapters.Length; c++)
             {
                 var ch = Chapters[c];
                 for (int i = 1; i <= LevelsPerChapter; i++)
                 {
                     int n = c * LevelsPerChapter + i;
+                    float hpRaw = StageHpRaw(n);
+                    float minStep = n <= 5 ? ws.StageMinStep1To5 : n <= 15 ? ws.StageMinStep6To15 : n <= 100 ? ws.StageMinStep16Plus : ws.StageMinStep101Plus;
+                    float hpBase = n == 1 ? hpRaw : System.Math.Max(hpRaw, prevHpBase * minStep);
+                    prevHpBase = hpBase;
                     bool chBoss = i == 5 || i == 10;
+                    // 对标《永远的蔚蓝星球》双轨节奏：
+                    // - 逢 5 / 10 首领关：第 4 波守关大首领亲自压阵（BossWave = 4），第 9 波出精英副将；
+                    // - 普通关（非 5 倍数）：不出大首领（BossWave = 0），第 4 波由守关主精英领军（血量与赏银对齐原第 4 波统领节奏，掉唯一生辰纲），第 9 波再出压轴精英！
                     var elites = StageElites(n);
+                    // 首领移速提升至对标《蔚蓝星球》（第4波出→第5波到路中→第7波压墙）后，按真实交战窗口校准第4波首领/统领血量倍率
                     var oldKind = i == 10 ? ch.Boss : i >= 5 || c == 0 ? ch.MidBoss : Chapters[c - 1].Boss;
                     float oldMul = i == 10 ? (c == 0 ? 0.66f : c >= 4 ? 0.40f : c >= 3 ? 0.50f : 0.70f)
                         : i == 5 ? (c == 0 ? 0.38f : 0.58f)
                         : c == 0 ? 0.76f : 0.58f;
                     var boss = i == 10 ? ch.Boss : ch.MidBoss;
                     var wave4Unit = chBoss ? boss : elites[0];
-                    float bossMul = wave4Unit == oldKind ? oldMul : Enemy(oldKind).Hp * oldMul / Enemy(wave4Unit).Hp;
+                    float bossMul = c >= 5 && i == 10
+                        ? Enemy(EnemyKind.GaoQiu).Hp * 0.40f / Enemy(wave4Unit).Hp
+                        : (wave4Unit == oldKind ? oldMul : Enemy(oldKind).Hp * oldMul / Enemy(wave4Unit).Hp);
+                    int waves = n == 1 ? 5 : n == 2 ? 5 : n == 3 ? 6 : n == 4 ? 7 : 10;
+                    int rageWave = n == 1 ? 5 : n == 2 ? 5 : n == 3 ? 5 : n == 4 ? 6 : ws.MainRageWave;
+                    int[] eliteWaves = chBoss ? BossStageEliteWaves : n == 1 ? Lv1EliteWaves : n == 2 ? Lv2EliteWaves : n == 3 ? Lv3EliteWaves : n == 4 ? Lv4EliteWaves : NormalStageEliteWaves;
                     var d = new LevelDef
                     {
                         No = n, Chapter = c + 1, Index = i, Name = ch.Levels[i - 1], Bg = ch.Bg,
-                        Intro = chBoss ? $"首领 {Enemy(boss).Name} 亲临，守住村口防线" : n == 1 ? "击退十波外星先遣军，村口防线不能倒" : ch.Intro,
+                        Intro = chBoss ? $"首领 {Enemy(boss).Name} 亲至，守住寨墙" : n == 1 ? "击退五波外星军，守住寨墙" : n == 2 ? "击退五波外星军，检验新将威力" : n == 3 ? "连破六波外星军，解锁二倍极速特权" : ch.Intro,
+                        Waves = waves,
                         BossWave = chBoss ? ws.MainBossWave : 0,
-                        RageWave = ws.MainRageWave,
-                        EliteWaves = chBoss ? BossStageEliteWaves : NormalStageEliteWaves,
+                        RageWave = rageWave,
+                        EliteWaves = eliteWaves,
                         EliteKinds = elites, Troops = StageTroops(n),
                         BossKind = boss,
                         BossMul = bossMul,
-                        HpMul = StageHp(n), AtkMul = StageAtk(n),
+                        HpMul = hpBase * ws.GlobalHpMul, AtkMul = StageAtk(n),
                         WallHp = ws.WallBaseHp,
-                        StartCoins = eco.StartCoins,
-                        CountMul = 1f + 0.006f * (n - 1) + (i == 10 ? 0.06f : 0f),
+                        // v1.0.12 P0-1：首关初始金币保底 165（3次召唤60 + 首次兵法强化100 = 160），彻底消灭前 30 秒干等金币死区！
+                        StartCoins = n == 1 ? System.Math.Max(eco.StartCoins, 165) : eco.StartCoins,
+                        CountMul = System.Math.Min(1.46f, 1f + 0.006f * System.Math.Min(49, n - 1) + 0.002f * System.Math.Min(50, System.Math.Max(0, n - 50)) + 0.001f * System.Math.Max(0, n - 100)) + (i == 10 ? 0.06f : 0f),
                     };
                     if (n > 1)
                     {
-                        d.BuffRole = BuffCycle[(n * 3 + c) % BuffCycle.Length];
+                        d.BuffRole = StageCounterRole(n, c);
                         d.BuffPct = chBoss ? ws.StageBuffBoss : ws.StageBuffNormal;
                     }
                     list.Add(d);
@@ -1466,20 +1965,25 @@ namespace Liangshan.Sim
             return list.ToArray();
         }
 
-        /// <summary>民兵大比武：按当前进度出一关加强版，每天换增益。</summary>
+        /// <summary>校场演武：按当前进度出日常演武关（前 5 关平滑护航防新手劝退，中后期保持挑战），每天换增益。</summary>
         public static LevelDef DailyStage(int cleared, int day)
         {
-            int n = System.Math.Max(1, System.Math.Min(LevelCount, cleared + 2));
+            int n = System.Math.Max(1, System.Math.Min(LevelCount, cleared));
             var b = Level(n);
             var ws = Balance.Current.WaveStage;
             var eco = Balance.Current.Economy;
+            bool early = cleared <= 5;
             var d = new LevelDef
             {
-                No = n, Chapter = b.Chapter, Index = b.Index, Name = "民兵大比武", Bg = b.Bg, Intro = "守满十波，夺十里八乡头名",
+                No = n, Chapter = b.Chapter, Index = b.Index, Name = "校场演武", Bg = b.Bg, Intro = "守满十波，夺校场头名",
+                Waves = 10,
                 BossWave = ws.MainBossWave, RageWave = ws.MainRageWave,
                 EliteWaves = BossStageEliteWaves, EliteKinds = new[] { b.EliteKinds[b.EliteKinds.Length - 1] }, Troops = b.Troops,
-                BossKind = BossOrder[(day % BossOrder.Length + BossOrder.Length) % BossOrder.Length], BossMul = 1.15f,
-                HpMul = b.HpMul * 1.08f, AtkMul = b.AtkMul, CountMul = b.CountMul + 0.08f,
+                BossKind = BossOrder[(day % BossOrder.Length + BossOrder.Length) % BossOrder.Length],
+                BossMul = early ? 0.92f : 1.05f,
+                HpMul = b.HpMul * (early ? 0.95f : 1.02f),
+                AtkMul = b.AtkMul,
+                CountMul = b.CountMul + (early ? 0f : 0.04f),
                 WallHp = ws.WallBaseHp, StartCoins = eco.StartCoins,
                 BuffRole = BuffCycle[(day % BuffCycle.Length + BuffCycle.Length) % BuffCycle.Length], BuffPct = 0.6f,
                 Mode = StageMode.Daily,
@@ -1487,7 +1991,7 @@ namespace Liangshan.Sim
             return d;
         }
 
-        /// <summary>截获外星补给：六波，每波一串搬运工，打爆能量箱越多金币越多。</summary>
+        /// <summary>劫生辰纲：六波，每波一串挑担的，打得越多铜钱越多。</summary>
         public static LevelDef EscortStage(int cleared)
         {
             int n = System.Math.Max(1, System.Math.Min(LevelCount, cleared));
@@ -1496,7 +2000,7 @@ namespace Liangshan.Sim
             var eco = Balance.Current.Economy;
             return new LevelDef
             {
-                No = n, Chapter = b.Chapter, Index = b.Index, Name = "截获外星补给", Bg = "battle_bg", Intro = "拦下样本搬运工，打爆能量箱越多金币越多",
+                No = n, Chapter = b.Chapter, Index = b.Index, Name = "截获外星补给", Bg = "battle_bg", Intro = "截下外星补给，搬运工越多金币越多",
                 Waves = 6, BossWave = 0, RageWave = 5, EliteWaves = new[] { 4 }, PorterWaves = new[] { 1, 2, 3, 4, 5, 6 }, PorterCount = 3,
                 EliteKinds = b.EliteKinds, Troops = Mix1, HpMul = b.HpMul * 0.9f, AtkMul = b.AtkMul, CountMul = 0.6f,
                 WallHp = ws.WallBaseHp, StartCoins = eco.StartCoins,
@@ -1504,6 +2008,71 @@ namespace Liangshan.Sim
             };
         }
 
+        /// <summary>v1.2.0 Sprint B2：前 8 位高频主 C 专属 4 星满星觉醒大形态贴图名（无则返回 null）。</summary>
+        public static string Star4Art(HeroId h)
+        {
+            switch (h)
+            {
+                case HeroId.HuaRong:   return "hero_huarong_s4";
+                case HeroId.WuSong:    return "hero_wusong_s4";
+                case HeroId.LinChong:  return "hero_linchong_s4";
+                case HeroId.GuanSheng: return "hero_guansheng_s4";
+                case HeroId.LingZhen:  return "hero_lingzhen_s4";
+                case HeroId.GongSun:   return "hero_gongsun_s4";
+                case HeroId.LuZhiShen: return "hero_luzhishen_s4";
+                case HeroId.YanQing:   return "hero_yanqing_s4";
+                default: return null;
+            }
+        }
+
+        public static bool HasStar4Form(HeroId h) => Star4Art(h) != null;
+
+        public static string Star4Title(HeroId h)
+        {
+            switch (h)
+            {
+                case HeroId.HuaRong:   return "神准射钉 · 满星觉醒";
+                case HeroId.WuSong:    return "铁拳拳王 · 满星觉醒";
+                case HeroId.LinChong:  return "防暴战神 · 满星觉醒";
+                case HeroId.GuanSheng: return "村口刀圣 · 满星觉醒";
+                case HeroId.LingZhen:  return "轰天礼炮 · 满星觉醒";
+                case HeroId.GongSun:   return "高压雷神 · 满星觉醒";
+                case HeroId.LuZhiShen: return "万吨锤王 · 满星觉醒";
+                case HeroId.YanQing:   return "连发钉王 · 满星觉醒";
+                default: return "村口满星觉醒";
+            }
+        }
+
+        /// <summary>v1.2.0 Sprint B1：邻村驰援异步合作本（6 波高密精英 + 借兄台两位 2★ 王牌直守右翼）。</summary>
+        public static LevelDef CoopStage(int cleared, string allyName = "邻村老乡")
+        {
+            int n = System.Math.Max(5, System.Math.Min(LevelCount, cleared));
+            var b = Level(n);
+            var ws = Balance.Current.WaveStage;
+            var eco = Balance.Current.Economy;
+            return new LevelDef
+            {
+                No = n, Chapter = b.Chapter, Index = b.Index,
+                Name = "邻村驰援 · 乡亲助阵", Bg = b.Bg,
+                Intro = "借邻村王牌双核守满 6 波，赢装备箱与改装芯片",
+                Waves = 6, BossWave = 6, RageWave = 5,
+                EliteWaves = new[] { 2, 4, 5 },
+                EliteKinds = b.EliteKinds,
+                Troops = b.Troops,
+                BossKind = BossOrder[(n % BossOrder.Length + BossOrder.Length) % BossOrder.Length],
+                BossMul = 1.05f,
+                HpMul = b.HpMul * 1.02f,
+                AtkMul = b.AtkMul,
+                CountMul = b.CountMul + 0.14f,
+                WallHp = ws.WallBaseHp * 1.15f,
+                StartCoins = eco.StartCoins + 40,
+                BuffRole = BuffCycle[(n % BuffCycle.Length + BuffCycle.Length) % BuffCycle.Length],
+                BuffPct = 0.35f,
+                Mode = StageMode.Coop,
+            };
+        }
+
+        /// <summary>每波的兵（不含精英、首领、生辰纲），按独立权重逐步混入，第1波纯基础步卒。</summary>
         public static List<EnemyKind> WaveTroops(LevelDef st, int wave, Rng rng)
         {
             var list = new List<EnemyKind>();

@@ -1,7 +1,13 @@
+#if (UNITY_MINIGAME || WEIXINMINIGAME || UNITY_WEIXINMINIGAME || TUANJIE_WEIXINMINIGAME || MINIGAME_SUBPLATFORM_WEIXIN) && !UNITY_EDITOR
+#define LIANGSHAN_WX_AUDIO
+#endif
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Networking;
+#if LIANGSHAN_WX_AUDIO
+using WeChatWASM;
+#endif
 
 namespace Liangshan
 {
@@ -35,27 +41,127 @@ namespace Liangshan
         readonly Dictionary<Snd, float> _last = new Dictionary<Snd, float>();
         readonly Dictionary<Bgm, AudioClip> _music = new Dictionary<Bgm, AudioClip>();
         readonly HashSet<Bgm> _fetching = new HashSet<Bgm>();
+        readonly Dictionary<string, AudioClip> _voices = new Dictionary<string, AudioClip>();
+        readonly HashSet<string> _fetchingVoice = new HashSet<string>();
         AudioSource[] _uiSrc;
         AudioSource[] _prioSrc;
         AudioSource[] _combatSrc;
         AudioSource _bgm;
+        AudioSource _voiceSrc;
         Bgm _want, _playing;
         /// <summary>自己记配乐有没有在放。WebGL 上每帧查 isPlaying，FMOD 句柄作废后会刷 INVALID_HANDLE。</summary>
         bool _bgmOn;
         int _nextUi, _nextPrio, _nextCombat;
         float _density, _duck, _bgmDuck;
+        float _lastVoiceAt = -10f;
+        int _voiceReqSeq;
         bool _adMuted;
+        bool _sysInterrupted;
 
         public static bool On = true;
         public static bool Music = true;
+        public static bool VoiceOn = true;
+        public static bool VillageVoicesEnabled = false;
+        public static bool LowPerf = false;
 
-        /// <summary>微信全屏广告播放期间静音游戏音源，回到前台后平滑恢复。</summary>
+        /// <summary>双轨音量、武将语音与流畅省电本地持久化，冷启即刻生效。</summary>
+        public static void LoadPrefs()
+        {
+            Music = PlayerPrefs.GetInt("sfx_music", 1) != 0;
+            On = PlayerPrefs.GetInt("sfx_sound", 1) != 0;
+            VoiceOn = PlayerPrefs.GetInt("sfx_voice", 1) != 0;
+            LowPerf = PlayerPrefs.GetInt("perf_low", 0) != 0;
+        }
+
+        public static void SavePrefs()
+        {
+            PlayerPrefs.SetInt("sfx_music", Music ? 1 : 0);
+            PlayerPrefs.SetInt("sfx_sound", On ? 1 : 0);
+            PlayerPrefs.SetInt("sfx_voice", VoiceOn ? 1 : 0);
+            PlayerPrefs.SetInt("perf_low", LowPerf ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        public static void SyncFromSave(Liangshan.Sim.SaveData s)
+        {
+            if (s == null) return;
+            Music = s.Music != 0;
+            On = s.Sound != 0;
+            VoiceOn = s.VoiceMuted == 0;
+            LowPerf = s.LowPerf != 0;
+            SavePrefs();
+        }
+
+        /// <summary>微信全屏广告播放期间静音游戏音源，回到前台后平滑恢复（顺带清除可能滞留的系统中断标记）。</summary>
         public static void SetAdMute(bool muted)
         {
             if (_i == null) return;
             _i._adMuted = muted;
-            AudioListener.pause = muted;
-            if (muted && _i._bgm != null) _i._bgm.volume = 0f;
+            if (!muted) _i._sysInterrupted = false;
+            _i.ApplyMuteState();
+        }
+
+        /// <summary>微信 WX.OnShow 回到前台时强制解除静音并续播 BGM，兜底部分机型不触发 OnApplicationPause(false)。</summary>
+        public static void OnAppResume()
+        {
+            if (_i == null) return;
+            _i._sysInterrupted = false;
+            _i.ApplyMuteState();
+        }
+
+        void ApplyMuteState()
+        {
+            bool mute = _adMuted || _sysInterrupted;
+            AudioListener.pause = mute;
+            if (mute)
+            {
+                if (_bgm != null) _bgm.volume = 0f;
+            }
+            else if (_bgmOn && _bgm != null && _bgm.clip != null && Music)
+            {
+                // 微信 iOS 来电/切后台中断结束后仅单次尝试续播 BGM（严禁每帧轮询 isPlaying），并隔离 FMOD 句柄异常
+                try
+                {
+                    _bgm.UnPause();
+                    if (!_bgm.isPlaying) _bgm.Play();
+                }
+                catch (System.Exception) { }
+            }
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            _sysInterrupted = paused;
+            ApplyMuteState();
+        }
+
+        void HookWxAudioLifecycle()
+        {
+            if (DouyinBridge.IsDouyin)
+            {
+                DouyinBridge.AppHidden += () => { _sysInterrupted = true; ApplyMuteState(); };
+                DouyinBridge.AppShown += () => { _sysInterrupted = false; ApplyMuteState(); };
+                return;
+            }
+#if LIANGSHAN_WX_AUDIO
+            try
+            {
+                WX.OnAudioInterruptionBegin(_ =>
+                {
+                    _sysInterrupted = true;
+                    ApplyMuteState();
+                });
+                WX.OnAudioInterruptionEnd(_ =>
+                {
+                    _sysInterrupted = false;
+                    ApplyMuteState();
+                });
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[Sfx] WX audio interruption hook skipped: " + e.Message);
+            }
+#endif
         }
 
         public static void Init(GameObject host)
@@ -79,6 +185,7 @@ namespace Liangshan
 
         void Build()
         {
+            LoadPrefs();
             _uiSrc = MakePool(6);
             _prioSrc = MakePool(4);
             _combatSrc = MakePool(12);
@@ -86,6 +193,10 @@ namespace Liangshan
             _bgm.loop = true;
             _bgm.spatialBlend = 0f;
             _bgm.volume = 0f;
+            _voiceSrc = gameObject.AddComponent<AudioSource>();
+            _voiceSrc.playOnAwake = false;
+            _voiceSrc.spatialBlend = 0f;
+            HookWxAudioLifecycle();
 
             // 温润兜底合成音（仅在 Resources 缺失时兜底）
             _clips[Snd.Tap] = Synth(0.065f, t => Tone(t, 780f, 0.055f) * 0.55f + Tone(t, 1560f, 0.03f) * 0.22f);
@@ -391,7 +502,7 @@ namespace Liangshan
 
         void Update()
         {
-            if (_adMuted) return;
+            if (_adMuted || _sysInterrupted) return;
             float dt = Time.unscaledDeltaTime;
             if (_density > 0f) _density = Mathf.Max(0f, _density - dt * 22f);
             if (_duck > 0f) _duck = Mathf.Max(0f, _duck - dt);
@@ -462,6 +573,102 @@ namespace Liangshan
 #else
             return CloudConfig.AssetCdn.TrimEnd('/') + "/StreamingAssets/Music/" + name + ".mp3";
 #endif
+        }
+
+        // ---------- v1.1.0 水浒全员中文配音引擎（按需 CDN 加载，首包 0 KB，带 BGM 自动压低与防叠音冷却） ----------
+
+        static string VoiceUrl(string stem)
+        {
+#if UNITY_EDITOR || UNITY_STANDALONE
+            string root = Application.streamingAssetsPath;
+            if (!root.Contains("://")) root = "file://" + root;
+            return root.TrimEnd('/') + "/Voice/" + stem + ".mp3";
+#else
+            return CloudConfig.AssetCdn.TrimEnd('/') + "/StreamingAssets/Voice/" + stem + ".mp3";
+#endif
+        }
+
+        public static string HeroUltVoice(Liangshan.Sim.HeroId h)
+        {
+            switch (h)
+            {
+                case Liangshan.Sim.HeroId.WuSong: return "vo_wusong_ult";
+                case Liangshan.Sim.HeroId.HuaRong: return "vo_huarong_ult";
+                case Liangshan.Sim.HeroId.LuZhiShen: return "vo_luzhishen_ult";
+                case Liangshan.Sim.HeroId.LinChong: return "vo_linchong_ult";
+                case Liangshan.Sim.HeroId.LiKui: return "vo_likui_ult";
+                case Liangshan.Sim.HeroId.GuanSheng: return "vo_guansheng_ult";
+                case Liangshan.Sim.HeroId.WuYong: return "vo_wuyong_ult";
+                case Liangshan.Sim.HeroId.LingZhen: return "vo_lingzhen_ult";
+                case Liangshan.Sim.HeroId.GongSun: return "vo_gongsun_ult";
+                case Liangshan.Sim.HeroId.YanQing: return "vo_yanqing_ult";
+                case Liangshan.Sim.HeroId.LuJunyi: return "vo_lujunyi_ult";
+                case Liangshan.Sim.HeroId.XieZhen: return "vo_xiezhen_ult";
+                default: return null;
+            }
+        }
+
+        public static string HeroJoinVoice(Liangshan.Sim.HeroId h)
+        {
+            switch (h)
+            {
+                case Liangshan.Sim.HeroId.WuSong: return "vo_wusong_join";
+                case Liangshan.Sim.HeroId.HuaRong: return "vo_huarong_join";
+                case Liangshan.Sim.HeroId.LuZhiShen: return "vo_luzhishen_join";
+                case Liangshan.Sim.HeroId.LinChong: return "vo_linchong_join";
+                case Liangshan.Sim.HeroId.GuanSheng: return "vo_guansheng_join";
+                default: return HeroUltVoice(h);
+            }
+        }
+
+        public static void StopVoice()
+        {
+            if (_i == null) return;
+            _i._voiceReqSeq++;
+            if (_i._voiceSrc != null) _i._voiceSrc.Stop();
+        }
+
+        public static void PlayVoice(string stem, float vol = 0.92f, bool force = false)
+        {
+            // 村口版定制配音录制接入前静默跳过，避免 404 与串戏
+            if (!VillageVoicesEnabled) return;
+            if (_i == null || !VoiceOn || _i._adMuted || _i._sysInterrupted || string.IsNullOrEmpty(stem)) return;
+            float now = Time.unscaledTime;
+            if (!force && now - _i._lastVoiceAt < 1.8f) return;
+            _i._lastVoiceAt = now;
+            int seq = ++_i._voiceReqSeq;
+            if (_i._voices.TryGetValue(stem, out var clip) && clip != null)
+            {
+                _i.PlayVoiceClip(clip, vol);
+                return;
+            }
+            _i.StartCoroutine(_i.FetchVoice(stem, vol, seq));
+        }
+
+        void PlayVoiceClip(AudioClip clip, float vol)
+        {
+            if (_voiceSrc == null || clip == null || !VoiceOn || _adMuted || _sysInterrupted) return;
+            _bgmDuck = Mathf.Max(_bgmDuck, Mathf.Min(3.5f, clip.length + 0.35f));
+            _voiceSrc.Stop();
+            _voiceSrc.clip = clip;
+            _voiceSrc.volume = Mathf.Clamp01(vol);
+            _voiceSrc.Play();
+        }
+
+        IEnumerator FetchVoice(string stem, float vol, int reqSeq)
+        {
+            if (!_fetchingVoice.Add(stem)) yield break;
+            using (var req = UnityWebRequestMultimedia.GetAudioClip(VoiceUrl(stem), AudioType.MPEG))
+            {
+                yield return req.SendWebRequest();
+                _fetchingVoice.Remove(stem);
+                if (req.result != UnityWebRequest.Result.Success) yield break;
+                var clip = DownloadHandlerAudioClip.GetContent(req);
+                if (clip == null) yield break;
+                clip.name = stem;
+                _voices[stem] = clip;
+                if (reqSeq == _voiceReqSeq && VoiceOn) PlayVoiceClip(clip, vol);
+            }
         }
 
         // ---------- 温润兜底合成 ----------

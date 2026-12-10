@@ -41,35 +41,35 @@ namespace Liangshan
             return list.Count > 0 ? string.Join(",", list) : "";
         }
 
-        /// <summary>
-        /// 微信分场景激励视频广告位映射表（5 个已开通分组广告位覆盖全部 19 个激励视频细分入口）：
-        /// - 体力+挂机巡村：adunit-3e808f8ac0bd9209
-        /// - 局内强化+倍速：adunit-c5587bc19363af50
-        /// - 胜利双倍+开局增援：adunit-6233ca9f96b05e36
-        /// - 战败复活：adunit-fe7a8a11e1ea7ee9
-        /// - 抽卡+供销社星钻：adunit-39a3bb98a95fc55c
-        /// </summary>
+        /// <summary>微信分场景激励视频广告位映射表（5 个已开通分组广告位覆盖全部 26 个激励视频细分入口）。</summary>
         static readonly Dictionary<string, string> WeChatSceneAdUnits = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            { "start_2star",    "adunit-6233ca9f96b05e36" }, // 胜利双倍+开局增援
-            { "double",         "adunit-6233ca9f96b05e36" }, // 胜利双倍+开局增援
-            { "lose_double",    "adunit-6233ca9f96b05e36" }, // 二败抚恤双倍
-            { "shop_ingot",     "adunit-39a3bb98a95fc55c" }, // 抽卡+供销社星钻
-            { "recruit",        "adunit-39a3bb98a95fc55c" }, // 抽卡+供销社星钻
-            { "totem_pull",     "adunit-39a3bb98a95fc55c" }, // 徽章寻宝免费抽
-            { "gear_box",       "adunit-39a3bb98a95fc55c" }, // 装备箱免费开
-            { "shop_stamina",   "adunit-3e808f8ac0bd9209" }, // 体力+挂机巡村
-            { "stamina",        "adunit-3e808f8ac0bd9209" }, // 体力+挂机巡村
-            { "welfare_double", "adunit-3e808f8ac0bd9209" }, // 每日福利加领一份
-            { "idle",           "adunit-3e808f8ac0bd9209" }, // 体力+挂机巡村
-            { "daily_extra",    "adunit-3e808f8ac0bd9209" }, // 比武加次数
-            { "escort_extra",   "adunit-3e808f8ac0bd9209" }, // 拦截补给加次数
-            { "speed2",         "adunit-c5587bc19363af50" }, // 局内强化+倍速
-            { "swap_unit",      "adunit-c5587bc19363af50" }, // 局内强化+倍速
-            { "reroll",         "adunit-c5587bc19363af50" }, // 局内强化+倍速
-            { "take_all",       "adunit-c5587bc19363af50" }, // 局内强化+倍速
-            { "reel_jackpot",   "adunit-c5587bc19363af50" }, // 局内强化+倍速
-            { "revive",         "adunit-fe7a8a11e1ea7ee9" }, // 战败复活
+            { "start_2star",      "adunit-6233ca9f96b05e36" },
+            { "double",           "adunit-6233ca9f96b05e36" },
+            { "lose_double",      "adunit-6233ca9f96b05e36" },
+            { "shop_ingot",       "adunit-39a3bb98a95fc55c" },
+            { "recruit",          "adunit-39a3bb98a95fc55c" },
+            { "totem_pull",       "adunit-39a3bb98a95fc55c" },
+            { "gear_box",         "adunit-39a3bb98a95fc55c" },
+            { "gear_temper",      "adunit-39a3bb98a95fc55c" },
+            { "gear_melt2",       "adunit-39a3bb98a95fc55c" },
+            { "gear_smith_wash",  "adunit-39a3bb98a95fc55c" },
+            { "gear_smith_craft", "adunit-39a3bb98a95fc55c" },
+            { "gear_trial",       "adunit-39a3bb98a95fc55c" },
+            { "shop_stamina",     "adunit-3e808f8ac0bd9209" },
+            { "stamina",          "adunit-3e808f8ac0bd9209" },
+            { "welfare_double",   "adunit-3e808f8ac0bd9209" },
+            { "idle",             "adunit-3e808f8ac0bd9209" },
+            { "main_sweep",       "adunit-3e808f8ac0bd9209" },
+            { "daily_extra",      "adunit-3e808f8ac0bd9209" },
+            { "escort_extra",     "adunit-3e808f8ac0bd9209" },
+            { "speed2",           "adunit-c5587bc19363af50" },
+            { "auto_host",        "adunit-c5587bc19363af50" },
+            { "swap_unit",        "adunit-c5587bc19363af50" },
+            { "reroll",           "adunit-c5587bc19363af50" },
+            { "take_all",         "adunit-c5587bc19363af50" },
+            { "reel_jackpot",     "adunit-c5587bc19363af50" },
+            { "revive",           "adunit-fe7a8a11e1ea7ee9" },
         };
 
         public static string GetWeChatAdUnitId(string scene)
@@ -79,30 +79,35 @@ namespace Liangshan
             return RewardedAdUnitId;
         }
 
-        /// <summary>
-        /// 抖音分场景激励视频广告位映射表（5 个分组广告位覆盖全部 19 个激励视频细分入口）。
-        /// </summary>
+        /// <summary>抖音分场景激励视频广告位映射表（5 个分组广告位覆盖全部 26 个激励视频细分入口）。</summary>
         static readonly Dictionary<string, string> DouyinSceneAdUnits = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            { "start_2star",    "1nbibg488beg3t4ahs" }, // 胜利双倍 & 开局增援
-            { "double",         "1nbibg488beg3t4ahs" }, // 胜利双倍 & 开局增援
-            { "lose_double",    "1nbibg488beg3t4ahs" }, // 二败抚恤双倍
-            { "shop_ingot",     "al008pk72n23x56kq9" }, // 抽卡 & 供销社星钻
-            { "recruit",        "al008pk72n23x56kq9" }, // 抽卡 & 供销社星钻
-            { "totem_pull",     "al008pk72n23x56kq9" }, // 徽章寻宝免费抽
-            { "gear_box",       "al008pk72n23x56kq9" }, // 装备箱免费开
-            { "shop_stamina",   "mcs8desnlr2a80go8v" }, // 体力
-            { "stamina",        "mcs8desnlr2a80go8v" }, // 体力
-            { "welfare_double", "mcs8desnlr2a80go8v" }, // 每日福利加领一份
-            { "idle",           "mcs8desnlr2a80go8v" }, // 体力（挂机巡村）
-            { "daily_extra",    "mcs8desnlr2a80go8v" }, // 比武加次数
-            { "escort_extra",   "mcs8desnlr2a80go8v" }, // 拦截补给加次数
-            { "speed2",         "1alnffp680mg2gdah1" }, // 局内强化 & 倍速
-            { "swap_unit",      "1alnffp680mg2gdah1" }, // 局内强化 & 倍速
-            { "reroll",         "1alnffp680mg2gdah1" }, // 局内强化 & 倍速
-            { "take_all",       "1alnffp680mg2gdah1" }, // 局内强化 & 倍速
-            { "reel_jackpot",   "1alnffp680mg2gdah1" }, // 局内强化 & 倍速
-            { "revive",         "3oengr4154u8nn45gn" }, // 战败复活
+            { "start_2star",      "1nbibg488beg3t4ahs" },
+            { "double",           "1nbibg488beg3t4ahs" },
+            { "lose_double",      "1nbibg488beg3t4ahs" },
+            { "shop_ingot",       "al008pk72n23x56kq9" },
+            { "recruit",          "al008pk72n23x56kq9" },
+            { "totem_pull",       "al008pk72n23x56kq9" },
+            { "gear_box",         "al008pk72n23x56kq9" },
+            { "gear_temper",      "al008pk72n23x56kq9" },
+            { "gear_melt2",       "al008pk72n23x56kq9" },
+            { "gear_smith_wash",  "al008pk72n23x56kq9" },
+            { "gear_smith_craft", "al008pk72n23x56kq9" },
+            { "gear_trial",       "al008pk72n23x56kq9" },
+            { "shop_stamina",     "mcs8desnlr2a80go8v" },
+            { "stamina",          "mcs8desnlr2a80go8v" },
+            { "welfare_double",   "mcs8desnlr2a80go8v" },
+            { "idle",             "mcs8desnlr2a80go8v" },
+            { "main_sweep",       "mcs8desnlr2a80go8v" },
+            { "daily_extra",      "mcs8desnlr2a80go8v" },
+            { "escort_extra",     "mcs8desnlr2a80go8v" },
+            { "speed2",           "1alnffp680mg2gdah1" },
+            { "auto_host",        "1alnffp680mg2gdah1" },
+            { "swap_unit",        "1alnffp680mg2gdah1" },
+            { "reroll",           "1alnffp680mg2gdah1" },
+            { "take_all",         "1alnffp680mg2gdah1" },
+            { "reel_jackpot",     "1alnffp680mg2gdah1" },
+            { "revive",           "3oengr4154u8nn45gn" },
         };
 
         public static string GetDouyinAdUnitId(string scene)
@@ -115,6 +120,7 @@ namespace Liangshan
         public const string AssetCdn = "https://726f-rosa-env-d7grf78r5dbd37323-1414200063.tcb.qcloud.la/" + GameKey;
 
         public const string BaseUrl = "https://rosa-env-d7grf78r5dbd37323.service.tcloudbase.com";
+        public const string AltUrl = "https://rosa-env-d7grf78r5dbd37323-1414200063.ap-shanghai.app.tcloudbase.com";
         const string Prefix = "/" + GameKey + "-api";
 
         public const string LoginPath = Prefix + "/login";
@@ -123,7 +129,15 @@ namespace Liangshan
         public const string RankSubmitPath = Prefix + "/rank/submit";
         public const string RankListPath = Prefix + "/rank/list";
         public const string RankLikePath = Prefix + "/rank/like";
+        public const string AvatarPath = Prefix + "/avatar";
         public const string GameClubSyncPath = Prefix + "/gameclub/sync";
+
+        /// <summary>经分「通用游戏管理」纯旁路客户端接口（schema_version = 1，fail-closed）。</summary>
+        public const string ManageConfigPath = "/game-analysis/api/client/v1/game-config";
+        public const string ManageConfigUrl = BaseUrl + ManageConfigPath;
+        public const string ManageClaimCodePath = "/game-analysis/api/client/v1/identity/claim-code";
+        public const string ManageClaimCodeUrl = BaseUrl + ManageClaimCodePath;
+        public const int ManageTimeoutSec = 6;
 
         public const int RequestTimeoutSec = 10;
         public const int SchemaVersion = 1;
@@ -131,6 +145,7 @@ namespace Liangshan
         public const string TokenKey = GameKey + "_token";
         public const string AnonKey = GameKey + "_anon_id";
         public const string SyncMetaKey = GameKey + "_cloud_meta";
+        public const string ManageIdentityKey = GameKey + "_manage_identity";
 
         public const float StartupTimeout = 6f;
         public const float Debounce = 1.5f;

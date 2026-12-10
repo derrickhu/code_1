@@ -5,7 +5,7 @@ namespace Liangshan.Sim
 {
     /// <summary>
     /// 鼓励多玩的成长活动：七日目标、招募冲刺、每日福利。
-    /// 奖励以招募令为主，卡关的玩家多出征几次也能攒券招人、升级再来。
+    /// 奖励以大喇叭券为主，卡关的玩家多出征几次也能攒券招人、升级再来。
     /// </summary>
     public static partial class Meta
     {
@@ -37,14 +37,14 @@ namespace Liangshan.Sim
         static Item Cp(int n) => new Item(Cur.Copper, n);
         static Item Fe(int n) => new Item(Cur.Iron, n);
 
-        /// <summary>每天 5 个：通关进度、出征量、招募量、养成各一。数字按正常推进的玩家定，多玩的提前做完。</summary>
+        /// <summary>每天 5 个：通关进度、出征量、招募量、养成各一。第1天保证首通第1关/首轮养成即可领奖，后续按正常推进节奏递增。</summary>
         public static readonly GoalDef[] Goals =
         {
-            G(1, "主线通关第 3 关", Goal.Cleared, 3, Tk(2), Ig(50)),
-            L(1, "累计守村 5 次", Act.Battle, 5, Tk(1), Cp(2000)),
-            G(1, "累计摇人 10 次", Goal.Pulls, 10, Tk(2), Ig(50), Act.Recruit),
-            L(1, "升级乡亲 3 次", Act.HeroUp, 3, Tk(1), Cp(2000)),
-            G(1, "获得 5 个关卡宝箱", Goal.Chests, 5, Tk(1), Fe(20)),
+            G(1, "主线通关第 1 关", Goal.Cleared, 1, Tk(2), Ig(50)),
+            L(1, "累计守村 3 次", Act.Battle, 3, Tk(1), Cp(2000)),
+            G(1, "累计摇人 5 次", Goal.Pulls, 5, Tk(2), Ig(50), Act.Recruit),
+            L(1, "升级乡亲 1 次", Act.HeroUp, 1, Tk(1), Cp(2000)),
+            G(1, "获得 3 个关卡宝箱", Goal.Chests, 3, Tk(1), Fe(20)),
 
             G(2, "主线通关第 6 关", Goal.Cleared, 6, Tk(2), Ig(80)),
             L(2, "累计获胜 12 次", Act.Win, 12, Tk(1), Fe(30)),
@@ -83,7 +83,7 @@ namespace Liangshan.Sim
             L(7, "累计守村 70 次", Act.Battle, 70, Tk(2), Cp(8000)),
         };
 
-        /// <summary>七日积分宝箱，最后一箱送传说好汉。</summary>
+        /// <summary>七日积分宝箱，最后一箱送传说乡亲。</summary>
         public static readonly int[] SevenBoxNeed = { 50, 100, 175, 250, 350 };
         public const HeroId SevenHero = HeroId.GuanSheng;
         public const int SevenHeroShards = 30;
@@ -164,7 +164,7 @@ namespace Liangshan.Sim
 
         public static bool CanSevenBox(SaveData s, int k) => (s.SevenBox & (1 << k)) == 0 && SevenPointsOf(s) >= SevenBoxNeed[k];
 
-        /// <summary>开七日宝箱。最后一箱的好汉没拥有就直接入伙（返回 unlock），有了给碎片。</summary>
+        /// <summary>开七日宝箱。最后一箱的乡亲没拥有就直接入伙（返回 unlock），有了给碎片。</summary>
         public static Item[] OpenSevenBox(SaveData s, int k, out HeroId? unlock)
         {
             unlock = null;
@@ -186,12 +186,13 @@ namespace Liangshan.Sim
             return got.ToArray();
         }
 
-        /// <summary>全部目标和宝箱都领完后收起入口。</summary>
-        public static bool SevenFinished(SaveData s) => s.SevenBox == (1 << SevenBoxNeed.Length) - 1;
+        /// <summary>全部目标、宝箱和七日迎新登录礼都领完后收起入口。</summary>
+        public static bool SevenFinished(SaveData s) =>
+            s.SevenBox == (1 << SevenBoxNeed.Length) - 1 && s.LoginGiftBits == (1 << LoginGiftDays) - 1;
 
         public static int SevenBadge(SaveData s, int today)
         {
-            int n = 0;
+            int n = LoginGiftBadge(s, today);
             for (int i = 0; i < Goals.Length; i++) if (CanGoal(s, i, today)) n++;
             for (int k = 0; k < SevenBoxNeed.Length; k++) if (CanSevenBox(s, k)) n++;
             return n;
@@ -199,9 +200,108 @@ namespace Liangshan.Sim
 
         public static int DayBadge(SaveData s, int day, int today)
         {
-            int n = 0;
+            int n = CanClaimLoginGift(s, day, today) ? 1 : 0;
             for (int i = 0; i < Goals.Length; i++) if (Goals[i].Day == day && CanGoal(s, i, today)) n++;
             return n;
+        }
+
+        // ---------------- 幸福村七日迎新签到（v1.0.12 P0-3：无条件登录直领 + 首日免费十连 + 次日直领武松） ----------------
+
+        public const int LoginGiftDays = 7;
+        public const HeroId LoginDay2Hero = HeroId.WuSong;
+        public const HeroId LoginDay7Hero = HeroId.GuanSheng;
+
+        public static string LoginGiftTitle(int day)
+        {
+            switch (day)
+            {
+                case 1: return "首日迎新 · 免费十连大喇叭券";
+                case 2: return "次日登录 · 直领史诗【武教练】";
+                case 3: return "三日登录 · 双装备宝箱";
+                case 4: return "四日登录 · 村委补给礼";
+                case 5: return "五日登录 · 摇人补给礼";
+                case 6: return "六日登录 · 装备打造礼";
+                default: return "七日登录 · 传说乡亲【关大爷】";
+            }
+        }
+
+        public static Item[] LoginGiftRewards(int day)
+        {
+            switch (day)
+            {
+                case 1: return new[] { Tk(10) };
+                case 2: return new[] { new Item(Cur.Shard, 30, LoginDay2Hero), Tk(5) };
+                case 3: return new[] { new Item(Cur.GearBox, 2), Tk(5) };
+                case 4: return new[] { Ig(200), Fe(60) };
+                case 5: return new[] { Tk(8), Cp(6000) };
+                case 6: return new[] { new Item(Cur.GearBox, 3), Ig(200) };
+                default: return new[] { new Item(Cur.Shard, 30, LoginDay7Hero), Tk(10) };
+            }
+        }
+
+        public static bool LoginGiftTaken(SaveData s, int day)
+            => s != null && day >= 1 && day <= LoginGiftDays && (s.LoginGiftBits & (1 << (day - 1))) != 0;
+
+        public static bool CanClaimLoginGift(SaveData s, int day, int today)
+        {
+            if (s == null || day < 1 || day > LoginGiftDays) return false;
+            if (LoginGiftTaken(s, day)) return false;
+            if (day > DayNo(s, today)) return false;
+            if (day == 1 && s.Cleared < 1) return false;
+            return true;
+        }
+
+        public static int NextClaimableLoginGiftDay(SaveData s, int today)
+        {
+            if (s == null) return 0;
+            int now = Math.Min(LoginGiftDays, Math.Max(1, DayNo(s, today)));
+            for (int d = 1; d <= now; d++)
+                if (CanClaimLoginGift(s, d, today)) return d;
+            return 0;
+        }
+
+        public static int LoginGiftBadge(SaveData s, int today)
+        {
+            if (s == null) return 0;
+            int n = 0;
+            int now = Math.Min(LoginGiftDays, Math.Max(1, DayNo(s, today)));
+            for (int d = 1; d <= now; d++)
+                if (CanClaimLoginGift(s, d, today)) n++;
+            return n;
+        }
+
+        public static Item[] ClaimLoginGift(SaveData s, int day, int today, out HeroId? unlock)
+        {
+            unlock = null;
+            if (!CanClaimLoginGift(s, day, today)) return null;
+            s.LoginGiftBits |= 1 << (day - 1);
+            var raw = LoginGiftRewards(day);
+            var got = new List<Item>();
+            foreach (var it in raw)
+            {
+                if (it.Cur == Cur.Shard && s.HeroLv[(int)it.Hero] == 0)
+                {
+                    s.HeroLv[(int)it.Hero] = 1;
+                    unlock = it.Hero;
+                    continue;
+                }
+                Give(s, it);
+                got.Add(it);
+            }
+            return got.ToArray();
+        }
+
+        /// <summary>
+        /// 迎新直领自动弹框门禁（每次会话最多弹 1 次）：
+        /// - Day 2+ 回流玩家：只要当日或之前有未领登录礼，上线即弹直领正反馈；
+        /// - Day 1 新手玩家：通关第 2 关回城即弹首日十连迎新礼（送 10 大喇叭券直接去体验十连抽高潮！）。
+        /// </summary>
+        public static bool ShouldShowLoginGiftPopup(SaveData s, int today)
+        {
+            if (s == null) return false;
+            int dayNo = DayNo(s, today);
+            if (dayNo >= 2) return NextClaimableLoginGiftDay(s, today) > 0;
+            return s.Cleared >= 2 && CanClaimLoginGift(s, 1, today);
         }
 
         // ---------------- 招募冲刺 ----------------
@@ -221,7 +321,7 @@ namespace Liangshan.Sim
             for (int i = 0; i < s.SprintAct.Length; i++) s.SprintAct[i] = 0;
         }
 
-        /// <summary>本轮累计招募次数的档位：每档都返招募令，越往后越多。</summary>
+        /// <summary>本轮累计摇人次数的档位：每档都返大喇叭券，越往后越多。</summary>
         public static readonly int[] SprintTierNeed = { 10, 20, 30, 45, 60, 80, 100, 130 };
 
         public static Item[] SprintTierReward(int k)
@@ -239,7 +339,7 @@ namespace Liangshan.Sim
             }
         }
 
-        /// <summary>冲刺任务：出征、获胜、消耗体力都送招募令，输了也算出征。</summary>
+        /// <summary>冲刺任务：出征、获胜、消耗体力都送大喇叭券，输了也算出征。</summary>
         public static readonly TaskDef[] SprintTasks =
         {
             new TaskDef { Name = "本轮守村 5 次", Kind = Act.Battle, Need = 5, Reward = Tk(1) },
@@ -320,6 +420,158 @@ namespace Liangshan.Sim
             s.AdWelfareDay = today + 1;
             foreach (var it in r) Give(s, it);
             return r;
+        }
+
+        // ---------------- 每日观影豪礼（1 / 3 / 6 / 10 次里程碑宝箱） ----------------
+
+        public static readonly int[] AdBoxNeed = { 1, 3, 6, 10 };
+
+        static readonly string[] AdBoxTierNames = { "喇叭券箱", "装备宝箱", "锻造豪礼", "村委秘籍" };
+
+        /// <summary>今日已完整观看的激励视频总次数（复用每日 Act.Ad 计数，零点随 RollDay 清零）。</summary>
+        public static int AdWatchToday(SaveData s) =>
+            s != null && s.Task != null && (int)Act.Ad < s.Task.Length ? s.Task[(int)Act.Ad] : 0;
+
+        public static Item[] AdBoxReward(int k)
+        {
+            switch (k)
+            {
+                case 0: return new[] { Tk(1), Cp(1000) };
+                case 1: return new[] { new Item(Cur.GearBox, 1), new Item(Cur.Ingot, 80) };
+                case 2: return new[] { Tk(2), new Item(Cur.ForgeStone, 4), new Item(Cur.Ingot, 120) };
+                default: return new[] { new Item(Cur.Tome, 1), new Item(Cur.Meteor, 10), new Item(Cur.Ingot, 200) };
+            }
+        }
+
+        public static bool CanAdBox(SaveData s, int k) =>
+            s != null && k >= 0 && k < AdBoxNeed.Length
+            && (s.AdBox & (1 << k)) == 0
+            && AdWatchToday(s) >= AdBoxNeed[k];
+
+        public static Item[] OpenAdBox(SaveData s, int k)
+        {
+            if (!CanAdBox(s, k)) return null;
+            s.AdBox |= 1 << k;
+            var r = AdBoxReward(k);
+            foreach (var it in r) Give(s, it);
+            return r;
+        }
+
+        /// <summary>今日可立即开启的观影豪礼宝箱数（仅真有奖可领时才点亮红点，克制不骚扰）。</summary>
+        public static int AdBoxBadge(SaveData s)
+        {
+            if (s == null) return 0;
+            int n = 0;
+            for (int k = 0; k < AdBoxNeed.Length; k++) if (CanAdBox(s, k)) n++;
+            return n;
+        }
+
+        /// <summary>福利入口总红点数：免费每日福利 + 已达档可领的观影豪礼宝箱 + 下拉复访当前可领礼。</summary>
+        public static int WelfareTotalBadge(SaveData s, int today, bool fromShortcut = false) =>
+            (CanWelfare(s, today) ? 1 : 0) + AdBoxBadge(s) + (CanClaimRevisit(s, today, fromShortcut) ? 1 : 0);
+
+        // ---------------- 微信下拉 / 我的小程序复访特权礼（V9-1） ----------------
+
+        /// <summary>微信官方复访固定入口场景值：1089 聊天下拉最近使用、1104 我的小程序收藏、1023 桌面快捷图标、1001 发现栏最近使用。</summary>
+        public static bool IsRevisitLaunchScene(int scene) =>
+            scene == 1089 || scene == 1104 || scene == 1023 || scene == 1001;
+
+        /// <summary>下拉复访礼档位：首次破冰送 100星钻+2大喇叭券+20体力，后续每日稳定送 60星钻+20体力。</summary>
+        public static Item[] RevisitReward(SaveData s) =>
+            (s == null || s.RevisitCount <= 0)
+                ? new[] { Ig(100), Tk(2), new Item(Cur.Stamina, 20) }
+                : new[] { Ig(60), new Item(Cur.Stamina, 20) };
+
+        public static bool RevisitClaimedToday(SaveData s, int today) =>
+            s != null && s.RevisitDay == today + 1;
+
+        public static bool CanClaimRevisit(SaveData s, int today, bool fromShortcut) =>
+            s != null && fromShortcut && !RevisitClaimedToday(s, today);
+
+        public static Item[] ClaimRevisit(SaveData s, int today, bool fromShortcut)
+        {
+            if (!CanClaimRevisit(s, today, fromShortcut)) return null;
+            var r = RevisitReward(s);
+            s.RevisitDay = today + 1;
+            s.RevisitCount++;
+            foreach (var it in r) Give(s, it);
+            return r;
+        }
+
+        // ---------------- 带归因好友助阵 & 乡亲炫耀分享（V9-2） ----------------
+
+        public static int ShareStaminaLeft(SaveData s) =>
+            s == null ? 0 : Math.Max(0, ShareStaminaMax - s.ShareStamina);
+
+        public static bool CanShareStamina(SaveData s) => ShareStaminaLeft(s) > 0;
+
+        public static bool ClaimShareStamina(SaveData s)
+        {
+            if (!CanShareStamina(s)) return false;
+            s.ShareStamina++;
+            Give(s, new Item(Cur.Stamina, ShareStaminaGrant));
+            return true;
+        }
+
+        public static bool CanShareHeroBrag(SaveData s, int today) =>
+            s != null && s.ShareHeroDay != today + 1;
+
+        public static bool ClaimShareHeroBrag(SaveData s, int today)
+        {
+            if (!CanShareHeroBrag(s, today)) return false;
+            s.ShareHeroDay = today + 1;
+            Give(s, Ig(ShareHeroBragIngots));
+            return true;
+        }
+
+        // ---------------- 明日登录大奖预告卡（v1.0.12 P0-3：首日通第 2 关回城轻弹一次，直指次日白拿史诗武松+5令+下拉100星钻） ----------------
+
+        /// <summary>次日登录保底可领总览（次日无条件直领武松+5令 + 微信下拉复访100星钻）。</summary>
+        public static Item[] TomorrowPreviewRewards() => new[]
+        {
+            new Item(Cur.Shard, 30, LoginDay2Hero), Tk(5), Ig(100),
+        };
+
+        /// <summary>仅首日（Day 1）通关第 2 关回城且未弹出过时展示一次，把次日留存心锚前移覆盖 2.5 倍新玩家。</summary>
+        public static bool ShouldShowTomorrowPreview(SaveData s, int today) =>
+            s != null && s.Cleared >= 2 && s.TomorrowPreviewDay == 0 && DayNo(s, today) == 1;
+
+        public static void MarkTomorrowPreviewShown(SaveData s, int today)
+        {
+            if (s != null) s.TomorrowPreviewDay = Math.Max(1, today + 1);
+        }
+
+        /// <summary>温和、体面的观影豪礼进度文案（复用在福利页与极速确认卡底部）。</summary>
+        public static string AdBoxProgressHint(SaveData s)
+        {
+            if (s == null) return "";
+            int claimable = AdBoxBadge(s);
+            if (claimable > 0)
+                return $"今日已有 {claimable} 个观影豪礼宝箱可开启！";
+            int cur = AdWatchToday(s);
+            for (int k = 0; k < AdBoxNeed.Length; k++)
+            {
+                if ((s.AdBox & (1 << k)) != 0) continue;
+                int need = AdBoxNeed[k];
+                int left = Math.Max(1, need - cur);
+                string tierName = k < AdBoxTierNames.Length ? AdBoxTierNames[k] : "豪礼宝箱";
+                return $"观影豪礼 {cur}/{need} · 再看 {left} 次领{tierName}";
+            }
+            return "今日观影豪礼已全部圆满领取";
+        }
+
+        /// <summary>局内极速决策卡专用超短进度标签（≤10字，零阅读负担）。</summary>
+        public static string AdBoxShortHint(SaveData s)
+        {
+            if (s == null) return "";
+            if (AdBoxBadge(s) > 0) return "观影豪礼 · 可领宝箱";
+            int cur = AdWatchToday(s);
+            for (int k = 0; k < AdBoxNeed.Length; k++)
+            {
+                if ((s.AdBox & (1 << k)) != 0) continue;
+                return $"观影豪礼 {cur}/{AdBoxNeed[k]}";
+            }
+            return "观影豪礼 · 今日已满";
         }
 
         // ---------------- 微信游戏圈（入圈领奖 + 累计链式解锁 + 今日互动日常，全部对齐 wx.getGameClubData 官方可查字段） ----------------
@@ -498,6 +750,84 @@ namespace Liangshan.Sim
 
         public static bool ClubBadge(SaveData s, int today) =>
             ClubClaimableCount(s, today) > 0 || (s.ClubJoined == 0 && s.ClubSeen == 0);
+
+        public enum ClubWxErrKind
+        {
+            None,
+            PrivacyNotDeclared,
+            PrivacyNotAgreed,
+            ScopeDenied,
+            Other,
+        }
+
+        public static ClubWxErrKind ClassifyClubWxError(string errMsg)
+        {
+            if (string.IsNullOrEmpty(errMsg)) return ClubWxErrKind.None;
+            if (HasClubErrCode(errMsg, "112")
+                || ContainsCI(errMsg, "privacy agreement")
+                || ContainsCI(errMsg, "not declared in the privacy")
+                || ContainsCI(errMsg, "no privacy api permission")
+                || ContainsCI(errMsg, "announce your privacy usage"))
+                return ClubWxErrKind.PrivacyNotDeclared;
+
+            if (ContainsCI(errMsg, "privacy permission is not authorized")
+                || (ContainsCI(errMsg, "privacy")
+                    && (ContainsCI(errMsg, "not authorized") || ContainsCI(errMsg, "disagree")
+                        || ContainsCI(errMsg, "deny") || ContainsCI(errMsg, "denied")
+                        || ContainsCI(errMsg, "cancel"))))
+                return ClubWxErrKind.PrivacyNotAgreed;
+
+            if (ContainsCI(errMsg, "auth deny")
+                || ContainsCI(errMsg, "auth denied")
+                || ContainsCI(errMsg, "authorize:fail")
+                || ContainsCI(errMsg, "scope.gameClubData"))
+                return ClubWxErrKind.ScopeDenied;
+
+            return ClubWxErrKind.Other;
+        }
+
+        public static string FormatClubWxUserError(ClubWxErrKind kind, string rawErr)
+        {
+            switch (kind)
+            {
+                case ClubWxErrKind.PrivacyNotDeclared:
+                    return "微信后台《隐私保护指引》未声明「游戏圈信息」或审核未生效";
+                case ClubWxErrKind.PrivacyNotAgreed:
+                    return "请先同意微信隐私保护指引后再领奖";
+                case ClubWxErrKind.ScopeDenied:
+                    return "请在微信设置中打开「游戏圈数据」权限后领奖";
+                default:
+                    string brief = ShortClubWxErr(rawErr);
+                    return string.IsNullOrEmpty(brief)
+                        ? "获取游戏圈数据失败，请稍后重试"
+                        : $"获取游戏圈数据失败（{brief}）";
+            }
+        }
+
+        public static string ShortClubWxErr(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            string s = text.Replace("\r", " ").Replace("\n", " ").Trim();
+            int colon = s.IndexOf(":fail", StringComparison.OrdinalIgnoreCase);
+            if (colon >= 0 && colon + 5 < s.Length)
+                s = s.Substring(colon + 5).Trim();
+            if (s.Length > 42) s = s.Substring(0, 42) + "…";
+            return s;
+        }
+
+        static bool ContainsCI(string text, string sub) =>
+            !string.IsNullOrEmpty(text) && text.IndexOf(sub, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        static bool HasClubErrCode(string text, string code)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(code)) return false;
+            return ContainsCI(text, "errno " + code)
+                || ContainsCI(text, "errno:" + code)
+                || ContainsCI(text, "errno: " + code)
+                || ContainsCI(text, "errCode:" + code)
+                || ContainsCI(text, "errCode: " + code)
+                || ContainsCI(text, "errCode " + code);
+        }
 
         // ---------------- 抖音侧边栏复访与桌面快捷有礼 ----------------
 

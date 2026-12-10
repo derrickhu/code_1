@@ -32,8 +32,8 @@ function readEnvFile(file) {
 function loadSecret() {
   const candidates = [
     path.join(ROOT, 'tools', '.cdn_secret'),
-    '/Users/rosa/rosa_games/code_1/tools/.cdn_secret',
-    '/Users/rosa/rosa_games/srpg-rosa/scripts/.cdn_secret',
+    path.join(ROOT, 'scripts', '.cdn_secret'),
+    path.join(ROOT, '..', 'xiaochu2', 'scripts', '.cdn_secret'),
   ];
   for (const f of candidates) {
     if (fs.existsSync(f)) {

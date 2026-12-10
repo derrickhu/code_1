@@ -7,16 +7,16 @@ using Object = UnityEngine.Object;
 
 namespace Liangshan
 {
-    /// <summary>关卡宝箱卡片、道具说明、关卡列表、章节宝箱、聚义宴、天书、杏黄旗、装备箱。</summary>
+    /// <summary>关卡宝箱卡片、道具说明、关卡列表、章节宝箱、守村宴、村委手册、杏黄旗、装备箱。</summary>
     public static partial class MetaUi
     {
-        static readonly Color CardFace = Pal.Hex("0D1528"), CardEdge = Pal.Hex("00E5FF"), CardInk = Pal.Hex("EAF2FF");
+        static readonly Color CardFace = Pal.Hex("FCF8F0"), CardEdge = Pal.Hex("587E99"), CardInk = Pal.Hex("3B2F24");
 
         /// <summary>轻量浮层：全屏透明挡板点一下就收起，卡片挂在 card 下。</summary>
         static RectTransform Popover(Transform layer, string key, out RectTransform card, Vector2 size, Vector2 pos)
         {
             var old = layer.Find("pop_" + key);
-            if (old) Object.DestroyImmediate(old.gameObject);
+            if (old) Ui.Discard(old);
             var root = Ui.Rect(layer, "pop_" + key);
             root.anchorMin = Vector2.zero;
             root.anchorMax = Vector2.one;
@@ -65,7 +65,7 @@ namespace Liangshan
             float top = size.y * 0.5f;
             Ui.Label(card, "宝箱奖励", 32, CardInk, new Vector2(0, top - 34), new Vector2(size.x, 44), TextAnchor.MiddleCenter, Fonts.Heavy);
             bool got = Meta.LevelChestGot(S, level, k);
-            Ui.Label(card, $"条件：{Meta.LevelChestCond[k]}" + (got ? "  <color=#00F57A>已获得</color>" : ""), 24, Pal.SubInk,
+            Ui.Label(card, $"条件：{Meta.LevelChestCond[k]}" + (got ? "  <color=#1E8A48>已获得</color>" : ""), 24, Pal.SubInk,
                 new Vector2(0, top - 74), new Vector2(size.x, 36), TextAnchor.MiddleCenter, Fonts.Heavy);
             float gx = -(cols - 1) * (cell + gap) * 0.5f, gy = top - 104 - cell * 0.5f;
             var layerT = layer;
@@ -115,20 +115,18 @@ namespace Liangshan
 
             string sk = SlotSkin(it);
             int tier = sk == "slot_red" ? 4 : sk == "slot_orange" ? 3 : sk == "slot_purple" ? 2 : sk == "slot_blue" ? 1 : 0;
-            Color headCol = sk == "slot_wood" ? Pal.Hex("C88A32") : QualBanner(tier);
+            Color headCol = sk == "slot_wood" ? Pal.Hex("B8874D") : QualBanner(tier);
             Color strokeCol = sk == "slot_wood" ? Pal.Hex("3B240E") : QualStroke(tier);
             float top = cardH * 0.5f;
             float seam = top - headH;
-            Color rimCol = sk == "slot_wood" ? Pal.Hex("FFB800") : QualGlow(tier);
-            Ui.Box(card, size + new Vector2(8, 8), Vector2.zero, rimCol.A(0.75f), Art.Rounded);
-            Ui.Box(card, size + new Vector2(2, 2), Vector2.zero, Pal.Hex("0D1528"), Art.Rounded);
-            Ui.Box(card, new Vector2(cardW, headH), new Vector2(0, top - headH * 0.5f), headCol.Mul(0.72f), Art.Rounded);
-            Ui.Box(card, new Vector2(cardW, 36), new Vector2(0, seam + 18f), headCol.Mul(0.72f), Art.White);
-            Ui.Box(card, new Vector2(cardW, cardH - headH), new Vector2(0, seam - (cardH - headH) * 0.5f), Pal.Hex("101B34"), Art.Rounded);
-            Ui.Box(card, new Vector2(cardW, 24), new Vector2(0, seam - 12f), Pal.Hex("101B34"), Art.White);
+            Ui.Box(card, size + new Vector2(8, 8), Vector2.zero, Pal.Hex("FAF8F2"), Art.Rounded);
+            Ui.Box(card, new Vector2(cardW, headH), new Vector2(0, top - headH * 0.5f), headCol, Art.Rounded);
+            Ui.Box(card, new Vector2(cardW, 36), new Vector2(0, seam + 18f), headCol, Art.White);
+            Ui.Box(card, new Vector2(cardW, cardH - headH), new Vector2(0, seam - (cardH - headH) * 0.5f), Pal.Hex("F6F3EC"), Art.Rounded);
+            Ui.Box(card, new Vector2(cardW, 24), new Vector2(0, seam - 12f), Pal.Hex("F6F3EC"), Art.White);
             float textLeft = -cardW * 0.5f + padX;
             float textCenter = textLeft + contentW * 0.5f;
-            Ui.Box(card, new Vector2(cardW, 3), new Vector2(0, seam), rimCol, Art.White);
+            Ui.Box(card, new Vector2(contentW, 3), new Vector2(textCenter, seam), headCol.Mul(0.82f), Art.White);
 
             float iconX = -cardW * 0.5f + padX + 68f;
             var iconPos = new Vector2(iconX, top - headH * 0.5f);
@@ -151,15 +149,15 @@ namespace Liangshan
             float nameW = cardW * 0.5f - padX - nameLeft;
             float nameX = nameLeft + nameW * 0.5f;
             Ui.Outlined(card, CurName(it), 40, Color.white, new Vector2(nameX, iconPos.y + 24f), new Vector2(nameW, 52), strokeCol, 2.4f, TextAnchor.MiddleLeft);
-            Ui.Outlined(card, it.Cur == Cur.Shard ? "乡亲碎片" : "物资", 26, Color.white, new Vector2(nameX, iconPos.y - 26f), new Vector2(nameW, 38), strokeCol, 1.8f, TextAnchor.MiddleLeft);
+            Ui.Outlined(card, it.Cur == Cur.Shard ? "乡亲碎片" : "道具", 26, Color.white, new Vector2(nameX, iconPos.y - 26f), new Vector2(nameW, 38), strokeCol, 1.8f, TextAnchor.MiddleLeft);
 
             float descTop = seam - bodyTop;
-            var descLabel = Ui.Label(card, desc, descSize, Pal.Hex("EAF2FF"), new Vector2(textCenter, descTop - descH * 0.5f), new Vector2(contentW, descH), TextAnchor.UpperLeft, Fonts.Bold);
+            var descLabel = Ui.Label(card, desc, descSize, Pal.Hex("3C3A36"), new Vector2(textCenter, descTop - descH * 0.5f), new Vector2(contentW, descH), TextAnchor.UpperLeft, Fonts.Bold);
             descLabel.lineSpacing = descLead;
             descLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
             descLabel.verticalOverflow = VerticalWrapMode.Overflow;
             float fromTop = descTop - descH - gap;
-            var fromLabel = Ui.Label(card, from, fromSize, Pal.Hex("00E5FF"), new Vector2(textCenter, fromTop - fromH * 0.5f), new Vector2(contentW, fromH), TextAnchor.UpperLeft, Fonts.Heavy);
+            var fromLabel = Ui.Label(card, from, fromSize, Pal.Hex("2B6E9E"), new Vector2(textCenter, fromTop - fromH * 0.5f), new Vector2(contentW, fromH), TextAnchor.UpperLeft, Fonts.Heavy);
             fromLabel.lineSpacing = fromLead;
             fromLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
             fromLabel.verticalOverflow = VerticalWrapMode.Overflow;
@@ -209,8 +207,8 @@ namespace Liangshan
                 var bd = Defs.Enemy(st.LeaderKind);
                 var ic = Ui.Icon(r, bd.Art, rowH - 22, new Vector2(-376, 0));
                 if (!open) ic.color = new Color(0.28f, 0.30f, 0.34f, 0.75f);
-                Ui.SingleLine(Ui.Label(r, $"{n}. {st.Name}", 31, open ? WarmTitle : WarmSub, new Vector2(-108, 15), new Vector2(400, 42), TextAnchor.MiddleLeft, Fonts.Heavy), 22);
-                Ui.SingleLine(Ui.Label(r, st.IsChapterBoss ? $"章节首领 · {bd.Name}" : $"{st.Waves} 波 · 统领 {bd.Name}", 23, WarmSub, new Vector2(-108, -22), new Vector2(400, 34), TextAnchor.MiddleLeft, Fonts.Heavy), 18);
+                Ui.Label(r, $"{n}. {st.Name}", 31, open ? WarmTitle : WarmSub, new Vector2(-108, 15), new Vector2(400, 42), TextAnchor.MiddleLeft, Fonts.Heavy);
+                Ui.Label(r, st.IsChapterBoss ? $"章节首领 · {bd.Name}" : $"{st.Waves} 波 · 统领 {bd.Name}", 23, WarmSub, new Vector2(-108, -22), new Vector2(400, 34), TextAnchor.MiddleLeft, Fonts.Heavy);
                 if (open)
                     for (int k = 0; k < 3; k++)
                     {
@@ -281,7 +279,7 @@ namespace Liangshan
                 var sl = Slot(c, boxSlot, 148, new Vector2(0, 18));
                 if (got) sl.color = new Color(0.84f, 0.84f, 0.84f, 0.85f);
                 var ic = Ui.Icon(c, got ? ChestOpenArt(k) : ChestArt(k), 106, new Vector2(0, 20));
-                Ui.Label(c, $"{Meta.ChestStars[k]} 星", 28, can ? Pal.Hex("FFC83D") : WarmTitle, new Vector2(0, -82), new Vector2(160, 36), TextAnchor.MiddleCenter, Fonts.Heavy);
+                Ui.Label(c, $"{Meta.ChestStars[k]} 星", 28, can ? Pal.Hex("B85C08") : WarmTitle, new Vector2(0, -82), new Vector2(160, 36), TextAnchor.MiddleCenter, Fonts.Heavy);
                 if (got) Check(c, new Vector2(46, -28), 38);
                 if (can)
                 {
@@ -301,19 +299,20 @@ namespace Liangshan
             Ui.Label(p, "满血通关得 3 星 · 半血 2 星 · 通关 1 星", 24, WarmSub, new Vector2(0, -258), new Vector2(800, 38), TextAnchor.MiddleCenter, Fonts.Heavy);
         }
 
-        // ---------------- 聚义宴 ----------------
+        // ---------------- 守村宴 ----------------
 
-        static readonly string[] MealNames = { "早席包子", "午席铁锅炖", "晚席烧大鹅", "夜宵撸烤串" };
+        static readonly string[] MealNames = { "早宴", "午宴", "晚宴", "夜宵" };
 
         public static void Meals(Transform layer)
         {
             int hour = DateTime.Now.Hour;
-            Modal(layer, "meals", "村委流水席", new Vector2(900, 1000), out var p, Pal.Gold);
+            Modal(layer, "meals", "守村宴", new Vector2(940, 1000), out var p, Pal.Gold, 24f);
+            WelfareBottomTabs(p, layer, 500f, 4);
             Ui.Skin(p, "quest_tray", new Vector2(816, 188), new Vector2(0, 318), 1f);
             Ui.Icon(p, "ic_feast", 120, new Vector2(-300, 318));
-            Ui.Label(p, "幸福村每日四顿大锅饭", 26, WarmTitle, new Vector2(78, 362), new Vector2(560, 36), TextAnchor.MiddleLeft, Fonts.Heavy);
-            Ui.Label(p, "错过的饭点当天均可免费补领", 26, WarmTitle, new Vector2(78, 322), new Vector2(560, 36), TextAnchor.MiddleLeft, Fonts.Heavy);
-            Ui.Label(p, $"每顿补充体力 +{Meta.MealStamina}", 24, Pal.Hex("00F57A"), new Vector2(78, 280), new Vector2(560, 34), TextAnchor.MiddleLeft, Fonts.Heavy);
+            Ui.Label(p, "幸福村每日四顿大宴", 26, WarmTitle, new Vector2(78, 362), new Vector2(560, 36), TextAnchor.MiddleLeft, Fonts.Heavy);
+            Ui.Label(p, "错过的时辰当天均可免费补领", 26, WarmTitle, new Vector2(78, 322), new Vector2(560, 36), TextAnchor.MiddleLeft, Fonts.Heavy);
+            Ui.Label(p, $"每顿犒赏体力 +{Meta.MealStamina}", 24, Pal.GreenDeep, new Vector2(78, 280), new Vector2(560, 34), TextAnchor.MiddleLeft, Fonts.Heavy);
 
             Ui.Skin(p, "modal_well", new Vector2(820, 514), new Vector2(0, -40), 1f);
             for (int i = 0; i < Meta.MealHours.Length; i++)
@@ -326,7 +325,7 @@ namespace Liangshan
                 Slot(r, "slot_wood", 86, new Vector2(-334, 0));
                 Ui.Icon(r, "ic_feast", 68, new Vector2(-334, 2));
                 Ui.Label(r, $"{MealNames[i]}  {Meta.MealHours[i]:00}:00", 31, taken ? WarmSub : WarmTitle, new Vector2(-106, 0), new Vector2(320, 48), TextAnchor.MiddleLeft, Fonts.Heavy);
-                Ui.Label(r, $"体力 +{Meta.MealStamina}", 28, Pal.Hex("00F57A"), new Vector2(126, 0), new Vector2(190, 44), TextAnchor.MiddleCenter, Fonts.Heavy);
+                Ui.Label(r, $"体力 +{Meta.MealStamina}", 28, Pal.GreenDeep, new Vector2(126, 0), new Vector2(190, 44), TextAnchor.MiddleCenter, Fonts.Heavy);
                 if (taken)
                 {
                     Check(r, new Vector2(248, 0), 34);
@@ -335,7 +334,7 @@ namespace Liangshan
                 else if (ready)
                     Badge(r, "可开席", Pal.Gold, new Vector2(138, 54), new Vector2(308, 0), 25);
                 else
-                    Ui.Label(r, "未到饭点", 25, WarmSub, new Vector2(308, 0), new Vector2(150, 40), TextAnchor.MiddleCenter, Fonts.Heavy);
+                    Ui.Label(r, "未到时辰", 25, WarmSub, new Vector2(308, 0), new Vector2(150, 40), TextAnchor.MiddleCenter, Fonts.Heavy);
             }
             int n = Meta.MealsReady(S, hour);
             var btn = Ui.Btn(p, n > 0 ? "立即开席" : "还没到饭点", new Vector2(356, 108), new Vector2(0, -384), n > 0 ? Pal.Gold : Pal.Slate, () =>
@@ -344,178 +343,26 @@ namespace Liangshan
                 if (got <= 0) { Ui.Toast("还没到饭点", 200); return; }
                 Save();
                 Meals(layer);
-                ShowRewards(layer, "村委流水席", new List<Item> { new Item(Cur.Stamina, got) });
+                ShowRewards(layer, "守村宴", new List<Item> { new Item(Cur.Stamina, got) });
             }, 40);
             if (n > 0) Dot(btn, new Vector2(162, 42));
         }
 
-        // ---------------- 广播秘籍 ----------------
+        // ---------------- 村委手册（已并入新版「武器 · 装备守村手册」，保留入口兼容） ----------------
 
-        public static void Tome(Transform layer, Action changed = null)
+        public static void Tome(Transform layer, Action changed = null) => WeaponSword(layer, changed, 0);
+
+        /// <summary>单行说明：禁止自动换行，避免溢出后压到下一行。</summary>
+        static void OneLine(Text t)
         {
-            float ph = Mathf.Min(1560, Ui.Height - Ui.SafeTop - 240);
-            Modal(layer, "tome", "村委广播秘籍", new Vector2(980, ph), out var p, Pal.Hex("5A3A8A"));
-            float top = ph * 0.5f;
-            var lo = Meta.BuildLoadout(S);
-            Ui.Skin(p, "dark", new Vector2(900, 120), new Vector2(0, top - 116), 1f);
-            Ui.SingleLine(Ui.Outlined(p, $"{Defs.LordSkillName}：每 {lo.LordCd:0.#} 秒 · {lo.LordPct * 100:0}% 攻击力 · 连轰 {lo.LordHits} 道", 30, Pal.Champagne,
-                new Vector2(0, top - 96), new Vector2(860, 44), Pal.Ink, 2f), 20);
-            Ui.SingleLine(Ui.Label(p, $"全村伤害 {HeroText.O($"+{(lo.DmgMul - 1f) * 100:0.#}%")}（含流动红旗）", 24, Pal.Cream, new Vector2(0, top - 140), new Vector2(860, 36), TextAnchor.MiddleCenter, Fonts.Heavy), 18);
-
-            // 上卷：手稿研读
-            float y = top - 250;
-            Ui.Label(p, "上卷 · 研读", 32, WarmTitle, new Vector2(-300, y), new Vector2(300, 44), TextAnchor.MiddleLeft, Fonts.Heavy);
-            Ui.Label(p, $"Lv.{S.PageLv}/{Meta.PageMax}", 30, Pal.Azure, new Vector2(340, y), new Vector2(200, 44), TextAnchor.MiddleRight, Fonts.Heavy);
-            var up = Ui.Rect(p, "upper");
-            up.anchoredPosition = new Vector2(0, y - 120);
-            up.sizeDelta = new Vector2(880, 180);
-            Ui.Skin(up, "row", new Vector2(880, 180), Vector2.zero);
-            Slot(up, "slot_wood", 130, new Vector2(-360, 10));
-            Ui.Icon(up, "ic_page", 94, new Vector2(-360, 12));
-            Ui.SingleLine(Ui.Label(up, $"每级：{Defs.LordSkillName}伤害 +{Meta.PageLord * 100:0}%，全村伤害 +{Meta.PageDmg * 100:0.#}%", 26, WarmTitle, new Vector2(64, 46), new Vector2(688, 40), TextAnchor.MiddleLeft, Fonts.Heavy), 19);
-            Ui.SingleLine(Ui.Label(up, $"当前：声波 +{S.PageLv * Meta.PageLord * 100:0}%，全村 +{S.PageLv * Meta.PageDmg * 100:0.#}%", 24, Pal.SubInk, new Vector2(-20, 6), new Vector2(520, 36), TextAnchor.MiddleLeft), 18);
-            if (S.PageLv < Meta.PageMax)
-            {
-                int pc = Meta.PageCost(S.PageLv), cc = Meta.PageCopper(S.PageLv);
-                Ui.SingleLine(Ui.Label(up, $"广播手稿 {Ui.Num(S.Pages)}/{pc}    金币 {Ui.Num(S.Copper)}/{Ui.Num(cc)}", 24,
-                    S.Pages >= pc && S.Copper >= cc ? Pal.Hex("00F57A") : Pal.Hex("FF5E54"), new Vector2(-20, -40), new Vector2(520, 36), TextAnchor.MiddleLeft, Fonts.Heavy), 18);
-                bool can = Meta.CanPage(S);
-                var b = Ui.Btn(up, "研读", new Vector2(170, 84), new Vector2(340, -30), can ? Pal.Azure : Pal.Slate, () =>
-                {
-                    float before = Meta.TeamPower(S);
-                    if (!Meta.LearnPage(S)) { Sfx.Play(Snd.Deny); Ui.Toast(S.Pages < Meta.PageCost(S.PageLv) ? "广播手稿不足：主线关卡宝箱获得" : "金币不足", 200); return; }
-                    Save();
-                    Sfx.Play(Snd.Unlock, 0.8f);
-                    Tome(layer, changed);
-                    MetaFx.StatUp(layer, "战力", before, Meta.TeamPower(S));
-                    changed?.Invoke();
-                }, 34);
-                if (can) Dot(b, new Vector2(80, 36));
-            }
-            else Ui.Outlined(up, "已研读圆满", 30, Pal.Champagne, new Vector2(330, -30), new Vector2(220, 44), Pal.Ink, 2f);
-
-            // 下卷：守村秘籍参悟
-            y -= 300;
-            Ui.Label(p, "下卷 · 参悟", 32, WarmTitle, new Vector2(-300, y), new Vector2(300, 44), TextAnchor.MiddleLeft, Fonts.Heavy);
-            Ui.Label(p, $"守村秘籍 {S.Tomes}", 28, Pal.Azure, new Vector2(320, y), new Vector2(260, 44), TextAnchor.MiddleRight, Fonts.Heavy);
-            float rowH = Mathf.Min(150, (y + top - 60) / Meta.TomeNodes.Length);
-            for (int i = 0; i < Meta.TomeNodes.Length; i++)
-            {
-                var nd = Meta.TomeNodes[i];
-                bool on = i < S.TomeNodes, next = i == S.TomeNodes;
-                var r = Ui.Rect(p, "node" + i);
-                r.anchoredPosition = new Vector2(0, y - 50 - rowH * 0.5f - i * rowH);
-                r.sizeDelta = new Vector2(880, rowH - 12);
-                Ui.Skin(r, on ? "row_claim" : next ? "row" : "row_done", new Vector2(880, rowH - 12), Vector2.zero, 1f);
-                var hx = MetaFx.Hex(r, "ic_tome", rowH - 30, new Vector2(-370, 0), !on && !next, on ? 4 : 2);
-                Ui.SingleLine(Ui.Label(r, nd.Name, 30, on ? Pal.Hex("FFC83D") : WarmTitle, new Vector2(-60, 18), new Vector2(460, 44), TextAnchor.MiddleLeft, Fonts.Heavy), 22);
-                Ui.SingleLine(Ui.Label(r, nd.Desc, 23, WarmSub, new Vector2(-60, -20), new Vector2(460, 36), TextAnchor.MiddleLeft, Fonts.Heavy), 18);
-                if (on)
-                {
-                    Check(r, new Vector2(292, 0), 34);
-                    Ui.Label(r, "已参悟", 26, Pal.Hex("00F57A"), new Vector2(354, 0), new Vector2(120, 40), TextAnchor.MiddleLeft, Fonts.Heavy);
-                }
-                else if (next)
-                {
-                    bool can = Meta.CanTome(S);
-                    var b = Ui.Btn(r, $"参悟 {nd.Cost}", new Vector2(190, 80), new Vector2(330, 0), can ? Pal.Gold : Pal.Slate, () =>
-                    {
-                        float before = Meta.TeamPower(S);
-                        if (!Meta.LearnTome(S)) { Sfx.Play(Snd.Deny); Ui.Toast("守村秘籍不足：第 5、10、15…关满血宝箱获得", 200); return; }
-                        Save();
-                        Sfx.Play(Snd.Unlock);
-                        Tome(layer, changed);
-                        MetaFx.TalentUp(layer, "ic_tome", nd.Name);
-                        MetaFx.StatUp(layer, "战力", before, Meta.TeamPower(S));
-                        changed?.Invoke();
-                    }, 30, "ic_tome");
-                    if (can) Dot(b, new Vector2(86, 34));
-                }
-                else Ui.Label(r, $"需 {nd.Cost} 本", 26, Pal.Hex("6E86A6"), new Vector2(340, 0), new Vector2(180, 40), TextAnchor.MiddleCenter, Fonts.Heavy);
-            }
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.lineSpacing = 1f;
         }
 
-        // ---------------- 护村流动红旗 ----------------
+        // ---------------- 杏黄旗（已升级为「防线 · 幸福村机关」，保留入口兼容） ----------------
 
-        public static void Flag(Transform layer, Action changed = null)
-        {
-            float ph = Mathf.Min(1560, Ui.Height - Ui.SafeTop - 240);
-            Modal(layer, "flag", "全村荣耀 · 流动红旗", new Vector2(980, ph), out var p, Pal.Hex("B9862C"));
-            float top = ph * 0.5f;
-            int lv = S.FlagLv;
-            Ui.Skin(p, "dark", new Vector2(900, 300), new Vector2(0, top - 190), 1f);
-            Ui.Box(p, new Vector2(300, 300), new Vector2(-300, top - 190), Pal.Gold.A(0.45f), Art.SoftDot);
-            var fi = Ui.Icon(p, "ic_flag", 250, new Vector2(-300, top - 186));
-            if (lv <= 0) fi.color = new Color(0.45f, 0.45f, 0.5f);
-            Tween.Run(fi, 999f, k => fi.transform.localRotation = Quaternion.Euler(0, 0, 3f * Mathf.Sin(k * 999f * 2f)));
-            Ui.Outlined(p, lv > 0 ? $"Lv.{lv}/{Meta.FlagMax}" : "未打造", 40, Color.white, new Vector2(120, top - 80), new Vector2(500, 56), Pal.Ink, 2.5f);
-            Ui.Label(p, $"防线生命 {HeroText.O($"+{Meta.FlagWall(lv) * 100:0}%")}\n旗技·守村：防线首次跌破半血，震慑全场外星军 {HeroText.O($"{Meta.FlagStunSec(Mathf.Max(1, lv)):0.#}")} 秒（首领减半）",
-                24, Pal.Cream, new Vector2(120, top - 186), new Vector2(520, 120), TextAnchor.MiddleLeft, Fonts.Heavy);
-            Ui.Label(p, $"词条位 {Meta.FlagSlots(lv)}/{Meta.FlagSlotsMax}（升阶解锁）", 24, Pal.Hex("FFE7B0"), new Vector2(120, top - 284), new Vector2(520, 36), TextAnchor.MiddleLeft, Fonts.Heavy);
-
-            float y = top - 390;
-            Ui.Label(p, "锦旗词条", 32, WarmTitle, new Vector2(-300, y), new Vector2(300, 44), TextAnchor.MiddleLeft, Fonts.Heavy);
-            Ui.Label(p, "点锁头锁定，洗练时保留", 22, Pal.SubInk, new Vector2(240, y), new Vector2(400, 36), TextAnchor.MiddleRight);
-            float rowH = Mathf.Min(110, (y + top - 330) / Meta.FlagSlotsMax);
-            int slots = Meta.FlagSlots(lv);
-            for (int i = 0; i < Meta.FlagSlotsMax; i++)
-            {
-                var r = Ui.Rect(p, "affix" + i);
-                r.anchoredPosition = new Vector2(0, y - 40 - rowH * 0.5f - i * rowH);
-                r.sizeDelta = new Vector2(880, rowH - 10);
-                bool open = i < slots, has = Meta.AffixOf(S, i, out int kind, out int q);
-                Ui.Skin(r, open ? "row" : "row_done", new Vector2(880, rowH - 10), Vector2.zero, 0.8f);
-                if (open && has)
-                {
-                    var qc = QualityColor(q);
-                    Badge(r, Meta.QualityName[q], qc, new Vector2(120, 48), new Vector2(-350, 0), 24);
-                    Ui.Label(r, Meta.AffixText(kind, q), 30, QualInk(q), new Vector2(-30, 0), new Vector2(480, 44), TextAnchor.MiddleLeft, Fonts.Heavy);
-                    bool locked = (S.FlagLock & (1 << i)) != 0;
-                    var lk = Ui.Icon(r, "ic_lock", 64, new Vector2(370, 0));
-                    lk.color = locked ? Color.white : new Color(1, 1, 1, 0.3f);
-                    int si = i;
-                    Ui.Tap(lk, () => { Meta.ToggleLock(S, si); Save(); Flag(layer, changed); });
-                }
-                else Ui.Label(r, $"流动红旗 Lv.{(i == 0 ? 1 : 2 * i)} 解锁", 26, Pal.Muted, Vector2.zero, new Vector2(600, 40), TextAnchor.MiddleCenter, Fonts.Heavy);
-            }
-
-            float by = -top + 110;
-            if (lv < Meta.FlagMax)
-            {
-                int mc = Meta.FlagMeteor(lv), cc = Meta.FlagCopper(lv);
-                Ui.Label(p, $"飞碟核心 {S.Meteor}/{mc}  金币 {Ui.Num(S.Copper)}/{Ui.Num(cc)}", 22, S.Meteor >= mc && S.Copper >= cc ? Pal.Hex("00F57A") : Pal.Hex("FF5E54"),
-                    new Vector2(-230, by + 82), new Vector2(420, 32), TextAnchor.MiddleCenter, Fonts.Heavy);
-                bool can = Meta.CanFlagUp(S);
-                var b = Ui.Btn(p, lv <= 0 ? "打造" : "升阶", new Vector2(300, 112), new Vector2(-230, by), can ? Pal.Green : Pal.Slate, () =>
-                {
-                    float before = Meta.TeamPower(S);
-                    if (!Meta.FlagUp(S, new Rng(Environment.TickCount))) { Sfx.Play(Snd.Deny); Ui.Toast(S.Meteor < Meta.FlagMeteor(S.FlagLv) ? "飞碟核心不足：第 5、10、15…关满血宝箱获得" : "金币不足", 200); return; }
-                    Save();
-                    Sfx.Play(Snd.Forge);
-                    Flag(layer, changed);
-                    MetaFx.StatUp(layer, "战力", before, Meta.TeamPower(S));
-                    changed?.Invoke();
-                }, 42, "ic_meteor");
-                if (can) Dot(b, new Vector2(140, 46));
-            }
-            else Ui.Outlined(p, "已升到顶阶", 36, Pal.Champagne, new Vector2(-230, by), new Vector2(300, 60), Pal.Ink, 2f);
-            int rc = Meta.RerollCost(S);
-            Ui.Label(p, $"防弹布 {Ui.Num(S.Silk)}/{rc}", 22, S.Silk >= rc ? Pal.Hex("00F57A") : Pal.Hex("FF5E54"), new Vector2(230, by + 82), new Vector2(360, 32), TextAnchor.MiddleCenter, Fonts.Heavy);
-            bool cr = Meta.CanReroll(S);
-            Ui.Btn(p, "洗练", new Vector2(300, 112), new Vector2(230, by), cr ? Pal.Azure : Pal.Slate, () =>
-            {
-                float before = Meta.TeamPower(S);
-                if (S.FlagLv <= 0) { Ui.Toast("先打造流动红旗", 200); return; }
-                if (!Meta.Reroll(S, new Rng(Environment.TickCount))) { Sfx.Play(Snd.Deny); Ui.Toast(S.Silk < Meta.RerollCost(S) ? "防弹布不足：关卡宝箱、巡村、供销社获得" : "词条全锁了", 200); return; }
-                Save();
-                Sfx.Play(Snd.Merge, 0.8f);
-                Flag(layer, changed);
-                var fp = layer.Find("modal_flag/panel");
-                if (fp) MetaFx.Burst(fp, new Vector2(0, -100), 10, 300);
-                MetaFx.StatUp(layer, "战力", before, Meta.TeamPower(S));
-                changed?.Invoke();
-            }, 42, "ic_silk");
-        }
+        public static void Flag(Transform layer, Action changed = null) => CastleDefense(layer, changed);
 
         // ---------------- 装备箱 ----------------
 
@@ -523,27 +370,94 @@ namespace Liangshan
         {
             float before = Meta.TeamPower(S);
             var d = Meta.OpenGearBox(S, new Rng(Environment.TickCount));
-            if (d == null) { Ui.Toast("没有工具箱：主线关卡满血宝箱获得", 200); return; }
+            if (d == null) { Ui.Toast("没有装备箱：主线满血宝箱 / 巡村 / 活跃获得", 200); return; }
             Save();
             var g = d.Value;
+            var eq = g.Item;
             var e = Meta.Equips[g.Slot];
-            Modal(layer, "gearbox", "开启五金工具箱", new Vector2(860, 820), out var p, Pal.Hex("3A6A9A"));
-            Ui.Box(p, new Vector2(360, 360), new Vector2(0, 170), QualityColor(g.Quality).A(0.5f), Art.SoftDot);
-            Slot(p, QualitySlot(g.Quality), 230, new Vector2(0, 170));
-            var ic = Ui.Icon(p, e.Icon, 162, new Vector2(0, 172));
+            var qc = EquipQualColor(g.Quality);
+            Modal(layer, "gearbox", "开启村长装备箱", new Vector2(900, 960), out var p, EquipQualBanner(g.Quality));
+            Ui.Box(p, new Vector2(340, 340), new Vector2(0, 240), qc.A(0.48f), Art.SoftDot);
+            Slot(p, EquipQualSlot(g.Quality), 210, new Vector2(0, 240));
+            var ic = Ui.Icon(p, e.Icon, 148, new Vector2(0, 242));
+            if (eq != null && Meta.EquipHasSpecial(eq))
+                Ui.Icon(p, "ic_special_seal", 56, new Vector2(-74, 314));
             Tween.Pop(ic.transform, 0.4f, 0.1f);
-            var qc = QualityColor(g.Quality);
-            Ui.SingleLine(Ui.Outlined(p, $"{Meta.QualityName[g.Quality]} · {e.Name}", 46, qc, new Vector2(0, 0), new Vector2(700, 60), Pal.Ink, 3f), 28);
-            Ui.SingleLine(Ui.Label(p, g.Upgraded ? $"已换上！{e.Name}属性 +{Meta.QualityBonus[g.Quality] * 100:0}%" : $"不如身上的{Meta.QualityName[S.EquipQ[g.Slot]]}{e.Name}，回收成合金钢 ×{g.Iron}",
-                30, WarmTitle, new Vector2(0, -70), new Vector2(780, 50), TextAnchor.MiddleCenter, Fonts.Heavy), 20);
-            Ui.SingleLine(Ui.Label(p, "品质：精良 +15% · 史诗 +30% · 传说 +50%（乘在强化属性上）", 22, Pal.SubInk, new Vector2(0, -130), new Vector2(780, 36)), 17);
+
+            Ui.Outlined(p, $"{Meta.EquipLevelOfTier(g.Tier)}级 {Meta.EquipQualityNames[g.Quality]}·{e.Name}", 42, qc,
+                new Vector2(0, 96), new Vector2(780, 56), Pal.Ink, 2.8f);
+            Ui.Label(p, g.Upgraded ? "比当前装备更强！可一键穿戴继承强化等级" : "已收入装备背包，可洗炼词条或熔炼为炼器石",
+                26, g.Upgraded ? Pal.GreenDeep : Pal.SubInk, new Vector2(0, 40), new Vector2(820, 40), TextAnchor.MiddleCenter, Fonts.Heavy);
+
+            // 词条预览卡片
+            var affBox = Ui.Box(p, new Vector2(812, 236), new Vector2(0, -110), Pal.Hex("EFE9DB"), Art.RoundedSmall);
+            if (eq != null && eq.AffixKind != null && eq.AffixKind.Length > 0)
+            {
+                for (int i = 0; i < eq.AffixKind.Length; i++)
+                {
+                    Ui.Label(affBox.transform, "· " + Meta.EquipAffixText(eq.AffixKind[i], eq.AffixRank[i], eq.Slot, true),
+                        25, Pal.Ink, new Vector2(0, 74 - i * 68), new Vector2(760, 54), TextAnchor.MiddleLeft, Fonts.Heavy);
+                }
+            }
+            else
+            {
+                Ui.Label(affBox.transform, "基础装备（无附加词条，适合穿戴过渡或分解换取炼器石）",
+                    24, Pal.SubInk, Vector2.zero, new Vector2(760, 56), TextAnchor.MiddleCenter, Fonts.Heavy);
+            }
+
+            if (!Meta.HasGuideFlag(S, Meta.GF_GearBox)) GuideCtrl.NotifySoftAction(Meta.GF_GearBox);
+
+            // 快捷操作行：直接穿戴 + 天火淬炼直达
+            float midY = -284f;
+            if (eq != null && g.Upgraded && !Meta.IsEquipEquipped(S, eq.Id))
+            {
+                bool canTemper = Meta.CanAdTemper(S, eq);
+                var wearBtn = Ui.Btn(p, "立即穿戴", new Vector2(canTemper ? 360 : 440, 86), new Vector2(canTemper ? -194 : 0, midY), Pal.Green, () =>
+                {
+                    float p0 = Meta.TeamPower(S);
+                    Meta.EquipItem(S, eq.Id);
+                    Save();
+                    if (!Meta.HasGuideFlag(S, Meta.GF_GearBox)) GuideCtrl.NotifySoftAction(Meta.GF_GearBox);
+                    Sfx.Play(Snd.Unlock, 0.9f);
+                    float p1 = Meta.TeamPower(S);
+                    if (p1 > p0) MetaFx.StatUp(layer, "战力", p0, p1);
+                    Close((RectTransform)layer.Find("modal_gearbox"));
+                    changed?.Invoke();
+                    GuideCtrl.NotifyRefresh();
+                }, 32);
+                GuideAnchor.Bind(wearBtn, "gearbox_equip_btn");
+                if (canTemper)
+                {
+                    Ui.Btn(p, "天火淬炼升品", new Vector2(360, 86), new Vector2(194, midY), Pal.Orange, () =>
+                    {
+                        Close((RectTransform)layer.Find("modal_gearbox"));
+                        MetaEquipUi.EquipDetail(layer, eq.Id, changed);
+                    }, 30, "ic_temper");
+                }
+            }
+            else if (eq != null && Meta.CanAdTemper(S, eq))
+            {
+                Ui.Btn(p, "前往天火淬炼升品", new Vector2(440, 86), new Vector2(0, midY), Pal.Orange, () =>
+                {
+                    Close((RectTransform)layer.Find("modal_gearbox"));
+                    MetaEquipUi.EquipDetail(layer, eq.Id, changed);
+                }, 30, "ic_temper");
+            }
+
+            float botY = -396f;
             if (S.GearBoxes > 0)
-                Ui.Btn(p, $"再开一个（{S.GearBoxes}）", new Vector2(400, 110), new Vector2(0, -260), Pal.Gold, () => GearBox(layer, changed), 38, "ic_gearbox");
+            {
+                var clBtn = Ui.Btn(p, "关闭", new Vector2(280, 96), new Vector2(-206, botY), Pal.Slate, () => Close((RectTransform)layer.Find("modal_gearbox")), 34);
+                var agBtn = Ui.Btn(p, $"再开一个（{S.GearBoxes}）", new Vector2(420, 96), new Vector2(166, botY), Pal.Gold, () => GearBox(layer, changed), 34, "ic_gearbox");
+                GuideAnchor.Bind(clBtn, "gearbox_ok_btn");
+                GuideAnchor.Bind(agBtn, "gearbox_again_btn");
+            }
             else if (S.AdGearBox < Meta.AdGearBoxMax)
             {
                 int adLeft = Meta.AdGearBoxMax - S.AdGearBox;
-                Ui.Btn(p, "好的", new Vector2(280, 110), new Vector2(-178, -260), Pal.Azure, () => Close((RectTransform)layer.Find("modal_gearbox")), 40);
-                Ui.Btn(p, $"免费再开 ({adLeft})", new Vector2(340, 110), new Vector2(168, -260), Pal.Green, () =>
+                var okBtn = Ui.Btn(p, "好的", new Vector2(280, 96), new Vector2(-190, botY), Pal.Azure, () => Close((RectTransform)layer.Find("modal_gearbox")), 36);
+                GuideAnchor.Bind(okBtn, "gearbox_ok_btn");
+                Ui.Btn(p, $"免费再开 ({adLeft})", new Vector2(380, 96), new Vector2(166, botY), Pal.Green, () =>
                 {
                     Ads.Show("gear_box", () =>
                     {
@@ -552,31 +466,31 @@ namespace Liangshan
                         Save();
                         GearBox(layer, changed);
                     });
-                }, 34, "ic_ad");
+                }, 32, "ic_ad");
             }
-            else Ui.Btn(p, "好的", new Vector2(300, 110), new Vector2(0, -260), Pal.Azure, () => Close((RectTransform)layer.Find("modal_gearbox")), 40);
-            Sfx.Play(g.Upgraded ? Snd.Unlock : Snd.Coin);
-            if (g.Upgraded)
+            else
             {
-                MetaFx.Burst(p, new Vector2(0, 170), 14, 320, qc);
-                float after = Meta.TeamPower(S);
-                if (after > before) MetaFx.StatUp(layer, "战力", before, after);
+                var okBtn = Ui.Btn(p, "好的", new Vector2(340, 96), new Vector2(0, botY), Pal.Azure, () => Close((RectTransform)layer.Find("modal_gearbox")), 36);
+                GuideAnchor.Bind(okBtn, "gearbox_ok_btn");
             }
+
+            Sfx.Play(g.Quality >= 3 ? Snd.Unlock : Snd.Coin);
+            if (g.Quality >= 3) MetaFx.Burst(p, new Vector2(0, 240), 14, 320, qc);
             changed?.Invoke();
         }
 
-        // ---------------- 村口小卖部（互助工分每周半价定向换已拥有乡亲碎片） ----------------
+        // ---------------- 守村酒馆（招募信物每周半价定向换已拥有乡亲碎片） ----------------
 
         public static void Tavern(Transform layer, Action changed = null)
         {
             float ph = Mathf.Min(1480, Ui.Height - Ui.SafeTop - 260);
-            Modal(layer, "tavern", "村口小卖部 · 工分兑换", new Vector2(960, ph), out var p, Pal.Hex("2B769E"));
+            Modal(layer, "tavern", "守村酒馆 · 信物兑换", new Vector2(960, ph), out var p, Pal.Hex("2B769E"));
             float top = ph * 0.5f;
             int cred = Meta.RecruitCredits(S);
             Ui.Skin(p, "dark", new Vector2(890, 108), new Vector2(0, top - 110), 1f);
             Ui.Icon(p, "ic_credit", 74, new Vector2(-396, top - 108));
-            Ui.SingleLine(Ui.Outlined(p, $"互助工分：<color=#FFE066>{cred}</color>", 31, Color.white, new Vector2(-184, top - 108), new Vector2(328, 44), Pal.Ink, 2f, TextAnchor.MiddleLeft), 20);
-            Ui.SingleLine(Ui.Label(p, "每摇人1次赠10工分 · 每周每位前10片享5折", 21, Pal.Hex("B8D8EE"), new Vector2(174, top - 108), new Vector2(496, 40), TextAnchor.MiddleRight, Fonts.Heavy), 17);
+            Ui.Outlined(p, $"守村信物：<color=#FFE066>{cred}</color>", 31, Color.white, new Vector2(-148, top - 108), new Vector2(400, 44), Pal.Ink, 2f, TextAnchor.MiddleLeft);
+            Ui.Label(p, "每招募1次赠10信物 · 每周每位前10片享5折", 22, Pal.Hex("B8D8EE"), new Vector2(210, top - 108), new Vector2(420, 40), TextAnchor.MiddleRight, Fonts.Heavy);
 
             var owned = new System.Collections.Generic.List<HeroId>();
             for (int h = 0; h < Defs.HeroCount; h++)
@@ -629,7 +543,7 @@ namespace Liangshan
                 Ui.Icon(mask, d.Art, 72, new Vector2(0, -1));
                 Ui.Label(r, $"{d.Name}  Lv.{lv}", 29, WarmTitle, new Vector2(-132, 26), new Vector2(310, 38), TextAnchor.MiddleLeft, Fonts.Heavy);
                 Bar(r, new Vector2(-178, -22), new Vector2(216, 22), Mathf.Clamp01(S.Shards[(int)h] / (float)Mathf.Max(1, need)), Pal.Azure, $"{S.Shards[(int)h]}/{need}");
-                Ui.Label(r, halfLeft > 0 ? $"本周半价剩 {halfLeft} 片" : "原价兑换", 21, halfLeft > 0 ? Pal.Hex("00F57A") : WarmSub,
+                Ui.Label(r, halfLeft > 0 ? $"本周半价剩 {halfLeft} 片" : "原价兑换", 21, halfLeft > 0 ? Pal.GreenDeep : WarmSub,
                     new Vector2(68, -22), new Vector2(210, 30), TextAnchor.MiddleLeft, Fonts.Heavy);
                 bool can1 = cred >= price && lv < Meta.MaxHeroLv;
                 var hCopy = h;
@@ -639,7 +553,7 @@ namespace Liangshan
                         if (!Meta.BuyHeroShardWithCredits(S, hCopy, 1))
                         {
                             Sfx.Play(Snd.Deny);
-                            Ui.Toast("互助工分不足：敲锣摇人每抽赠 10 工分", 200);
+                            Ui.Toast("守村信物不足：敲锣摇人每抽赠 10 信物", 200);
                             return;
                         }
                         Save();
@@ -676,10 +590,10 @@ namespace Liangshan
                 if (!hd.Melee && hd.Carry) hasRange = true;
                 if (!hd.Physical && hd.Carry) hasMagic = true;
             }
-            string advice = hasFly && !hasRange ? "<color=#FF5E54>提示：本关有空中飞碟，建议至少上阵 1 位射手/奇人！</color>"
-                : hasArmor && !hasMagic ? "<color=#FFB800>提示：本关重甲减免物理伤害，上阵电/火/风系奇人更轻松！</color>"
-                : st.BuffRole.HasValue ? $"<color=#00F57A>本关推荐：{st.BuffText}</color>" : "阵容完备，可随时守村迎战！";
-            Ui.Label(p, advice, 25, WarmTitle, new Vector2(0, top - 82), new Vector2(850, 42), TextAnchor.MiddleCenter, Fonts.Heavy);
+            string advice = hasFly && !hasRange ? "<color=#D94436>提示：本关有飞禽，建议至少上阵 1 位射手/法师！</color>"
+                : hasArmor && !hasMagic ? "<color=#D67E18>提示：本关重甲减免物理伤害，上阵火/雷/风系乡亲更轻松！</color>"
+                : st.BuffRole.HasValue ? $"<color=#1E9438>本关推荐：{st.BuffText}</color>" : "阵容完备，可随时守村！";
+            Ui.Label(p, advice, 25, Pal.Ink, new Vector2(0, top - 82), new Vector2(850, 42), TextAnchor.MiddleCenter, Fonts.Heavy);
 
             for (int i = 0; i < list.Count; i++)
             {
@@ -694,16 +608,17 @@ namespace Liangshan
                 const int nameSize = 30;
                 float textLeft = -300f;
                 float nameW = nameSize * d.Name.Length + 4f;
-                var name = Ui.Label(r, d.Name, nameSize, WarmTitle, new Vector2(textLeft + nameW * 0.5f, 28), new Vector2(nameW, 40), TextAnchor.MiddleLeft, Fonts.Heavy);
+                var name = Ui.Label(r, d.Name, nameSize, Pal.Ink, new Vector2(textLeft + nameW * 0.5f, 28), new Vector2(nameW, 40), TextAnchor.MiddleLeft, Fonts.Heavy);
                 name.horizontalOverflow = HorizontalWrapMode.Overflow;
                 var tags = EnemyText.Tags(d);
                 if (d.Big) tags.Insert(0, (EnemyText.RankName(d), EnemyText.RankColor(d)));
                 float tagLeft = textLeft + nameW + 10f;
                 foreach (var (text, color) in tags)
                 {
-                    float tw = Mathf.Max(66f, 22f * text.Length + 32f);
+                    float tw = 24f * text.Length + 24f;
                     if (tagLeft + tw > 400f) break;
-                    Ui.TagChip(r, text, new Vector2(tw, 32), new Vector2(tagLeft + tw * 0.5f, 28), color, 17);
+                    var tg = Ui.Box(r, new Vector2(tw, 32), new Vector2(tagLeft + tw * 0.5f, 28), color, Art.RoundedSmall);
+                    Ui.Outlined(tg.transform, text, 18, Color.white, new Vector2(0, 1), new Vector2(tw, 32), color.Mul(0.45f), 1.2f);
                     tagLeft += tw + 6f;
                 }
                 var body = Ui.Label(r, EnemyText.SheetBody(d), 22, Pal.SubInk, new Vector2(textLeft + 340f, -36), new Vector2(680, 76), TextAnchor.UpperLeft, Fonts.Heavy);
@@ -715,7 +630,7 @@ namespace Liangshan
 
         public static void BondTip(Transform layer, HeroId[] lineup)
         {
-            Modal(layer, "bonds", "邻里羁绊", new Vector2(880, 920), out var p, Pal.Hex("2A749E"));
+            Modal(layer, "bonds", "守村羁绊", new Vector2(880, 920), out var p, Pal.Hex("2A749E"));
             int roleN = Defs.DistinctRoles(lineup, out _);
             float roleB = Defs.RoleSynergyBonus(lineup);
             Ui.Skin(p, "dark", new Vector2(810, 130), new Vector2(0, 300), 1f);
@@ -733,10 +648,10 @@ namespace Liangshan
                 r.anchoredPosition = new Vector2(0, y);
                 r.sizeDelta = new Vector2(804, 84);
                 Ui.Skin(r, on ? "row_claim" : "row", new Vector2(804, 84), Vector2.zero, 0.6f);
-                Ui.SingleLine(Ui.Label(r, $"「{bd.Name}」{Defs.Hero(bd.A).Name} + {Defs.Hero(bd.B).Name}", 25, on ? Pal.Hex("FFC83D") : WarmTitle,
-                    new Vector2(-190, 0), new Vector2(384, 44), TextAnchor.MiddleLeft, Fonts.Heavy), 19);
-                Ui.SingleLine(Ui.Label(r, bd.Desc + (on ? "  ★生效中" : ""), 22, on ? Pal.Hex("00F57A") : WarmSub,
-                    new Vector2(194, 0), new Vector2(372, 44), TextAnchor.MiddleRight, Fonts.Heavy), 17);
+                Ui.Label(r, $"「{bd.Name}」{Defs.Hero(bd.A).Name} + {Defs.Hero(bd.B).Name}", 26, on ? Pal.Hex("9E580C") : WarmTitle,
+                    new Vector2(-150, 0), new Vector2(460, 44), TextAnchor.MiddleLeft, Fonts.Heavy);
+                Ui.Label(r, bd.Desc + (on ? "  ★生效中" : ""), 23, on ? Pal.GreenDeep : WarmSub,
+                    new Vector2(216, 0), new Vector2(320, 44), TextAnchor.MiddleRight, Fonts.Heavy);
             }
         }
     }

@@ -17,10 +17,12 @@ namespace Liangshan.Sim
         public float BlessMul = 1f;
         /// <summary>法球还在路上的秒数。落地那一刻才生效，并把正在走的冷却立刻缩短。</summary>
         public float BlessWait;
-        /// <summary>时迁「易容百搭」状态：可与任意同星级其他好汉直接合成。</summary>
+        /// <summary>时迁「易容百搭」状态：可与任意同星级其他乡亲直接合成。</summary>
         public bool Wild;
         /// <summary>该单位累计普攻轮次（用于三合一觉醒「每3轮额外流星齐射/刀气乱舞」节拍触发）。</summary>
         public int Casts;
+        /// <summary>v1.2.0 邻村驰援：是否为借调兄台预置助阵的 2★ 王牌友军。</summary>
+        public bool IsAlly;
         public HeroDef Def => Defs.Hero(Hero);
     }
 
@@ -61,7 +63,7 @@ namespace Liangshan.Sim
         public float AbilT, DiveT, RageT, HasteT;
         public int Guard;
         public bool Raged;
-        /// <summary>灼烧：剩余时长、每秒伤害、下一跳计时、点火的好汉、是否附带60%减疗。破绽：剩余时长、受伤加成。</summary>
+        /// <summary>灼烧：剩余时长、每秒伤害、下一跳计时、点火的乡亲、是否附带60%减疗。破绽：剩余时长、受伤加成。</summary>
         public float BurnT, BurnDps, BurnTick, VulnT, Vuln;
         public HeroId BurnBy;
         public bool AntiHeal;
@@ -108,7 +110,7 @@ namespace Liangshan.Sim
         /// <summary>合成出满星，弹出额外技能三选一。</summary>
         StarPick,
         Heal,
-        /// <summary>寨主放技能：半圆里的人都打到，剑气朝最密的人群飞。</summary>
+        /// <summary>村长放技能：半圆里的人都打到，剑气朝最密的人群飞。</summary>
         LordSkill,
         /// <summary>辅助放技能。Slot 是施法者；祝福时 EnemyId 是被祝福的格子。</summary>
         Buff,
@@ -116,7 +118,7 @@ namespace Liangshan.Sim
         Rally,
         /// <summary>「爆发」：这一下打出巨型一击。Slot 是出手的格子。</summary>
         Surge,
-        /// <summary>妖道作法给身边官军回血，Radius 是范围。</summary>
+        /// <summary>妖道作法给身边外星军回血，Radius 是范围。</summary>
         EnemyHeal,
         /// <summary>藤牌挡下一击，Value 是剩余格挡次数。</summary>
         Guard,
@@ -124,10 +126,20 @@ namespace Liangshan.Sim
         Blink,
         /// <summary>敢死刀手残血狂暴。</summary>
         Berserk,
-        /// <summary>好汉集齐三词条或抽到奥义卡，触发本命奥义觉醒。</summary>
+        /// <summary>乡亲集齐三词条或抽到奥义卡，触发本命奥义觉醒。</summary>
         Awaken,
-        /// <summary>10 级本命绝技在战场触发（合成献计、城墙反击、登场星陨、节拍极意、锁魂追斩）。</summary>
+        /// <summary>10 级本命绝技在战场触发（合成献计、防线反击、登场星陨、节拍极意、锁魂追斩）。</summary>
         Sig,
+        /// <summary>村口防线机关触发（Slot=机关ID, Value=等级, Pos=效果中心, Radius=范围）。</summary>
+        CastleMech,
+        /// <summary>村长法相大招降临（Slot=华服ID 1..3, Value=当前法相叠层, Pos=效果中心）。</summary>
+        LordAvatar,
+        /// <summary>v1.1.0 百人斩连击跨档（Value=当前连斩数, Slot=档位1..4 对应10/30/60/100斩）。</summary>
+        ComboMilestone,
+        /// <summary>v1.1.0 第 3 波「智多星锦囊」局内随机天胡奇遇就绪。</summary>
+        BoonOffer,
+        /// <summary>v1.1.0 防线角楼「滚木天火」主动救场大杀器释放（Value=1免费 / 2看广告天火援军回血）。</summary>
+        WallRescue,
     }
 
     public enum BossSkill { Hammer = 1, Charge, Summon, Ball, Shield, Drum, Leap, Ram, Volley }
@@ -146,7 +158,7 @@ namespace Liangshan.Sim
 
     public enum Phase { Running, Choosing, Reels, Defeat, Victory }
 
-    /// <summary>生辰纲老虎机只出银两和好汉强化：不送好汉（会占满格子卡住合成）、不送免费强化次数、不修墙。</summary>
+    /// <summary>生辰纲老虎机只出金币和乡亲强化：不送乡亲（会占满格子卡住合成）、不送免费强化次数、不修墙。</summary>
     public enum Reel { Silver, Perk }
 
     public sealed class Battle
@@ -161,9 +173,26 @@ namespace Liangshan.Sim
         public readonly Dictionary<string, int> Perks = new Dictionary<string, int>();
         public readonly float[] DamageBy = new float[Defs.HeroCount];
         public readonly float[] UltTimer = new float[Defs.HeroCount];
-        /// <summary>寨主技能：距下次释放的秒数、累计伤害、释放次数。</summary>
+        /// <summary>第 1 关新手导演发牌开关：前 3 抽保底同名可合成乡亲、首次强化保底主力核心输出卡，零等待零卡壳。</summary>
+        public bool ScriptedTutorial;
+
+        /// <summary>村长技能：距下次释放的秒数、累计伤害、释放次数。</summary>
         public float LordT = Defs.LordFirstCast, LordDur = Defs.LordFirstCast, LordDamage;
         public int LordCasts;
+        /// <summary>村长 2.0/3.0：每次挥剑叠层、局内选卡叠层、华服法相叠层、村口防线机关冷却与状态。</summary>
+        public int LordCastStacks, PickedPerks, AvatarStacks;
+        public readonly float[] MechCd;
+        public readonly float[] MechDur;
+        float _mechFlagT, _mechFlagSpd, _mechFlagCrit;
+        int _mechFlagLv;
+        float _drumMergeT;
+        int _mechDrumLv, _mechShieldLv, _mechTrapLv;
+        float _mechTrapT, _mechShieldInvT;
+        bool _mechShieldInvUsed;
+        int _cannonLeft, _cannonLv;
+        float _cannonTick;
+        public float MechFlagRemain => _mechFlagT;
+        public float MechShieldInvRemain => _mechShieldInvT;
         public readonly HashSet<EnemyKind> Seen = new HashSet<EnemyKind>();
         readonly float[,] _stat = new float[Defs.HeroCount, Defs.EffCount];
         readonly bool[] _starDone = new bool[Defs.HeroCount];
@@ -195,7 +224,8 @@ namespace Liangshan.Sim
         }
 
         public void FlushHeldCoins() => HeldCoins = 0;
-        public float Wall, WallMax;
+        public float Wall, WallMax, WallShield, WallShieldMax;
+        readonly float _mainStageDmg;
         /// <summary>Summons 只算花钱召唤（定价用）；Recruited 含老虎机送的（扩格用）。</summary>
         public int Summons, Recruited, Enhances, Kills;
         public int Wave;
@@ -206,15 +236,33 @@ namespace Liangshan.Sim
         public PerkDef[] Choices;
         /// <summary>自检用：下一次强化固定发这几张，发完即清。正式对局保持空。</summary>
         public PerkDef[] ShotChoices;
-        /// <summary>不为空时 Choices 是这位好汉的满星额外技能。</summary>
+
+        // ---------------- v1.1.0 Sprint A：百人斩连击 + 智多星锦囊奇遇 + 防线角楼主动救场 ----------------
+        public const float ComboWindowSec = 3.2f;
+        public static readonly int[] ComboMilestones = { 10, 30, 60, 100 };
+        public int Combo, MaxCombo, ComboTier;
+        public float ComboT, ComboFrenzyT;
+
+        public bool BoonOffered, BoonPending;
+        public BoonKind ActiveBoon;
+        public float BoonHasteT, BoonCritBurnT;
+        public bool BoonCritBurn => BoonCritBurnT > 0f;
+        bool _inBoonSplash;
+
+        public int WallRescueUsed;
+        public float WallRescueCd;
+        public bool WallRescueUnlocked => !ScriptedTutorial && (Stage.Mode != StageMode.Main || Stage.No >= 3);
+        public bool CanFreeWallRescue => Phase == Phase.Running && WallRescueUnlocked && WallRescueUsed == 0 && WallRescueCd <= 0f && (Wave >= 3 || Wall < WallMax * 0.85f);
+        public bool CanAdWallRescue => Phase == Phase.Running && WallRescueUnlocked && WallRescueUsed == 1 && WallRescueCd <= 0f;
+        /// <summary>不为空时 Choices 是这位乡亲的满星额外技能。</summary>
         public HeroId? StarPick;
         public int PendingReels, JackpotReels;
         public int PortersKilled, ElitesKilled, BossesKilled;
-        /// <summary>本局各渠道银两产出统计（击杀、波次守城犒赏、首领阶段钱袋、生辰纲转盘），供遥测与数值中心核验。</summary>
+        /// <summary>本局各渠道金币产出统计（击杀、波次守城犒赏、首领阶段钱袋、生辰纲转盘），供遥测与数值中心核验。</summary>
         public int CoinsFromKills, CoinsFromWaves, CoinsFromBossPhase, CoinsFromReels;
         /// <summary>急攻（日行千里）、神兵（打造神兵）剩余时间与倍率。</summary>
         public float HasteT, HasteMul = 1f, ForgeT, ForgeV;
-        /// <summary>辅助光环：攻速、伤害、冷却转速、击杀银两加成、每 4 秒利息比例。</summary>
+        /// <summary>辅助光环：攻速、伤害、冷却转速、击杀金币加成、每 4 秒利息比例。</summary>
         public float Aura, DmgAura, ChargeAura, CoinAura, Interest;
         float _interestT;
         int _highStars, _twoStarMerges, _treasureDropped;
@@ -232,6 +280,23 @@ namespace Liangshan.Sim
             Stage = stage ?? Defs.Levels[0];
             Coins = Stage.StartCoins + Lo.StartCoins;
             Wall = WallMax = Stage.WallHp * Lo.WallMul;
+            WallShield = WallShieldMax = WallMax * Lo.WallShieldPct;
+            _mainStageDmg = Stage.Mode == StageMode.Main ? Lo.MainStageDmg : 0f;
+            int mc = Lo.MechIds != null ? Lo.MechIds.Length : 0;
+            MechCd = new float[mc];
+            MechDur = new float[mc];
+            for (int i = 0; i < mc; i++)
+            {
+                int mid = Lo.MechIds[i], mlv = i < Lo.MechLvs.Length ? Lo.MechLvs[i] : 1;
+                if (mid < 0 || mid >= Meta.MechCount) continue;
+                var def = Meta.CastleMechs[mid];
+                MechDur[i] = def.Cooldown;
+                // 主动机关开局 8 秒即可首次释放，体验爽快
+                MechCd[i] = def.Active ? Math.Min(8f, def.Cooldown * 0.25f) : def.Cooldown;
+                if (mid == Meta.MechTrap) { _mechTrapLv = mlv; _mechTrapT = 6f; }
+                else if (mid == Meta.MechShield) _mechShieldLv = mlv;
+                else if (mid == Meta.MechDrum) _mechDrumLv = mlv;
+            }
             _roleSynergy = Defs.RoleSynergyBonus(lineup);
             foreach (var bd in Defs.ActiveBonds(lineup))
             {
@@ -242,6 +307,17 @@ namespace Liangshan.Sim
                 _bondFlyCav += bd.FlyCav;
             }
             for (int i = 0; i < Layout.BaseSlots; i++) AddSlot();
+            // v1.2.0 邻村驰援：右翼预置兄台 2 位 2★ 王牌助阵乡亲（0 秒即开战，支持倍速/暂停）
+            if (Stage.Mode == StageMode.Coop && Lo.CoopAllyHeroes != null && Lo.CoopAllyHeroes.Length > 0)
+            {
+                int count = Math.Min(2, Lo.CoopAllyHeroes.Length);
+                int startSlot = Math.Max(0, Slots.Count - count);
+                for (int i = 0; i < count; i++)
+                {
+                    var sl = Slots[startSlot + i];
+                    sl.Unit = new Unit { Id = _nextId++, Hero = Lo.CoopAllyHeroes[i], Star = 2, IsAlly = true };
+                }
+            }
             foreach (var id in Lo.StartPerks)
             {
                 var p = Defs.Perk(id);
@@ -252,10 +328,38 @@ namespace Liangshan.Sim
         }
 
         public Rng Rng => _rng;
-        public int SummonCost => Defs.SummonCost(Summons);
+        public int SummonCost
+        {
+            get
+            {
+                int baseCost = Defs.SummonCost(Summons);
+                return BoonHasteT > 0f ? Math.Max(5, (int)Math.Round(baseCost * 0.80f)) : baseCost;
+            }
+        }
         public int EnhanceCost => Defs.EnhanceCost(Enhances);
         public int SummonsToNextSlot => Slots.Count >= Layout.MaxSlots ? 0 : Defs.SummonsPerSlot - Recruited % Defs.SummonsPerSlot;
-        public float WaveProgress => Wave == 0 ? 0 : M.Clamp01(WaveAge / Defs.WaveTime);
+        /// <summary>
+        /// v1.0.12 前 4 关黄金节奏提速（消除前 30 秒空等与 L2-L4 拖沓疲劳）：
+        /// - 第 1 关 5 波紧致节奏（×0.56），配合开局 165 金币 + 教学后自动免费 1.5x，实机 ~55~68s 畅快首通；
+        /// - 第 2 关 5 波（×0.72）~75~88s、第 3 关 6 波（×0.76）~90~105s、第 4 关 7 波（×0.84）~110~125s，6 分钟内顺滑冲进 L4-L5 留存拐点；
+        /// - 第 5 关起恢复完整 10 波与标准波次时长，守住中后期策略深度。
+        /// </summary>
+        float StageWaveTime => Stage.Mode == StageMode.Main
+            ? (Stage.No == 1 ? Defs.WaveTime * 0.56f
+                : Stage.No == 2 ? Defs.WaveTime * 0.72f
+                : Stage.No == 3 ? Defs.WaveTime * 0.76f
+                : Stage.No == 4 ? Defs.WaveTime * 0.84f
+                : Defs.WaveTime)
+            : Defs.WaveTime;
+        float StageWaveMinTime => Stage.Mode == StageMode.Main
+            ? (Stage.No == 1 ? Defs.WaveMinTime * 0.52f
+                : Stage.No == 2 ? Defs.WaveMinTime * 0.68f
+                : Stage.No == 3 ? Defs.WaveMinTime * 0.72f
+                : Stage.No == 4 ? Defs.WaveMinTime * 0.80f
+                : Defs.WaveMinTime)
+            : Defs.WaveMinTime;
+
+        public float WaveProgress => Wave == 0 ? 0 : M.Clamp01(WaveAge / StageWaveTime);
         public bool AllSpawned => Wave >= Stage.Waves && _queue.Count == 0;
         /// <summary>这一波开始的时刻。清场后下一波会提前来，所以不能用 波次 × WaveTime 推算。</summary>
         public float WaveStartT;
@@ -268,15 +372,15 @@ namespace Liangshan.Sim
             get
             {
                 if (Wave >= Stage.Waves) return -1f;
-                float due = WaveStartT + Defs.WaveTime;
-                if (Lull) due = Math.Min(due, Math.Max(WaveStartT + Defs.WaveMinTime, Time + Defs.ClearBreath - _clearT));
+                float due = WaveStartT + StageWaveTime;
+                if (Lull) due = Math.Min(due, Math.Max(WaveStartT + StageWaveMinTime, Time + Defs.ClearBreath - _clearT));
                 return Math.Max(0f, due - Time);
             }
         }
         float _clearT;
         bool _cleared;
         public int Level(string perk) => Perks.TryGetValue(perk, out var n) ? n : 0;
-        /// <summary>大招只有传说好汉有，要在强化三选一里抽到「大招」卡才解锁。</summary>
+        /// <summary>大招只有传说乡亲有，要在强化三选一里抽到「大招」卡才解锁。</summary>
         public bool HasUlt(HeroId h) => _ultOn[(int)h];
         public bool IsAwakened(HeroId h) => _awakened[(int)h];
         public bool HasSig(HeroId h) => Lo.Passive[(int)h] || Lo.Lv[(int)h] >= Meta.PassiveLv;
@@ -332,7 +436,7 @@ namespace Liangshan.Sim
             }
         }
 
-        /// <summary>这位好汉身上某种效果的总量：已选强化 × 等级 + 10 级被动 + 15 级「爆发」加成（20 级起抹除取舍卡负面减损）。</summary>
+        /// <summary>这位乡亲身上某种效果的总量：已选强化 × 等级 + 10 级被动 + 15 级「爆发」加成（20 级起抹除取舍卡负面减损）。</summary>
         public float Stat(HeroId h, Eff e) => _stat[(int)h, (int)e];
 
         public void RebuildStats()
@@ -342,6 +446,16 @@ namespace Liangshan.Sim
             {
                 var p = Defs.Perk(kv.Key);
                 if (p == null) continue;
+                if (p.RoleGeneric)
+                {
+                    foreach (var h in Lineup)
+                    {
+                        if (Defs.Hero(h).Kind != p.GenericRole) continue;
+                        _stat[(int)h, (int)p.Eff] += p.V * kv.Value;
+                        if (p.Has2) _stat[(int)h, (int)p.Eff2] += p.V2 * kv.Value;
+                    }
+                    continue;
+                }
                 _stat[(int)p.Hero, (int)p.Eff] += p.V * kv.Value;
                 if (p.Has2 && (p.V2 > 0 || Lo.Lv[(int)p.Hero] < Meta.NoPenaltyLv))
                     _stat[(int)p.Hero, (int)p.Eff2] += p.V2 * kv.Value;
@@ -493,8 +607,23 @@ namespace Liangshan.Sim
             }
             var empty = new List<Slot>();
             foreach (var s in Slots) if (s.Unit == null) empty.Add(s);
-            var slot = empty[_rng.Int(empty.Count)];
-            var hero = Lineup[_rng.Int(Lineup.Length)];
+            Slot slot;
+            HeroId hero;
+            if (ScriptedTutorial && !free && Recruited < 3 && Lineup.Length > 0)
+            {
+                // 第 1、2 抽保底同一主力射手（Lineup[1]）且落在相邻居中格，零等待立刻触发拖拽合成教学；第 3 抽给法师体验群攻
+                int idx = Recruited < 2 ? (Lineup.Length > 1 ? 1 : 0) : (Lineup.Length > 2 ? 2 : 0);
+                hero = Lineup[idx];
+                slot = PickTutorialSlot(empty, Recruited == 1 ? hero : (HeroId?)null);
+            }
+            else
+            {
+                slot = empty[_rng.Int(empty.Count)];
+                hero = Lineup[_rng.Int(Lineup.Length)];
+            }
+            // 图腾【星宿降临】：常规召唤概率直接 2 星登场（教学前 2 抽保留双 1 星以稳定触发拖拽合成指引）
+            if (star == 1 && !free && !(ScriptedTutorial && Recruited < 2) && Lo.Summon2StarChance > 0f && _rng.Chance(Lo.Summon2StarChance))
+                star = 2;
             float wildP = HasLv20(HeroId.ShiQian) ? 0.40f : HeroKits.Of(HeroId.ShiQian).TraitV;
             bool wild = hero == HeroId.ShiQian && star < 4 && _rng.Chance(wildP);
             float firstCd = Defs.Hero(hero).Buff.HasValue ? 2.2f : 0.8f;
@@ -509,6 +638,34 @@ namespace Liangshan.Sim
                 Emit(Ev.SlotAdded, ns.Pos, ns.Index);
             }
             return slot;
+        }
+
+        Slot PickTutorialSlot(List<Slot> empty, HeroId? nearHero)
+        {
+            if (nearHero.HasValue)
+            {
+                Slot partner = SlotOf(nearHero.Value);
+                if (partner != null)
+                {
+                    Slot best = empty[0];
+                    float bestD = float.MaxValue;
+                    foreach (var s in empty)
+                    {
+                        float dx = s.Pos.X - partner.Pos.X, dy = s.Pos.Y - partner.Pos.Y;
+                        float d = dx * dx + dy * dy;
+                        if (d < bestD) { bestD = d; best = s; }
+                    }
+                    return best;
+                }
+            }
+            Slot mid = empty[0];
+            float bestX = float.MaxValue;
+            foreach (var s in empty)
+            {
+                float ax = Math.Abs(s.Pos.X);
+                if (ax < bestX) { bestX = ax; mid = s; }
+            }
+            return mid;
         }
 
         public bool CanMerge(int a, int b)
@@ -529,7 +686,7 @@ namespace Liangshan.Sim
             return false;
         }
 
-        /// <summary>梁山换将令：每局 1 次，将场上任意 ≥2 星好汉当场重随为阵容中的同星输出位（根治高星辅助卡手痛点）。</summary>
+        /// <summary>幸福村换将令：每局 1 次，将场上任意 ≥2 星乡亲当场重随为阵容中的同星输出位（根治高星辅助卡手痛点）。</summary>
         public bool CanSwapUnit(int slot)
         {
             if (Phase != Phase.Running || SwappedOnce || slot < 0 || slot >= Slots.Count) return false;
@@ -595,7 +752,7 @@ namespace Liangshan.Sim
             return h;
         }
 
-        /// <summary>拖 a 到 b：同名同星合成，b 变成随机一位上阵好汉的高一星；空格就挪过去；不同的两格互换。</summary>
+        /// <summary>拖 a 到 b：同名同星合成，b 变成随机一位上阵乡亲的高一星；空格就挪过去；不同的两格互换。</summary>
         public bool Drop(int a, int b)
         {
             if (Phase != Phase.Running || a == b || a < 0 || b < 0 || a >= Slots.Count || b >= Slots.Count) return false;
@@ -616,7 +773,7 @@ namespace Liangshan.Sim
                 float wildP = HasLv20(HeroId.ShiQian) ? 0.40f : HeroKits.Of(HeroId.ShiQian).TraitV;
                 bool wild = mergedHero == HeroId.ShiQian && star < 4 && _rng.Chance(wildP);
                 sb.Unit = new Unit { Id = _nextId++, Hero = mergedHero, Star = star, Cd = 0.25f, Burst = true, Wild = wild };
-                // 吴用 20 级改写：被祝福的好汉参与合成时，剩余祝福层数无损转给新好汉
+                // 吴用 20 级改写：被祝福的乡亲参与合成时，剩余祝福层数无损转给新乡亲
                 if (keepBlessN > 0 && HasLv20(HeroId.WuYong) && InLineup(HeroId.WuYong) && sb.Unit.Def.Carry)
                 {
                     sb.Unit.BlessN = keepBlessN;
@@ -626,7 +783,13 @@ namespace Liangshan.Sim
                 MergeShockwave(sb.Pos, star);
                 Emit(Ev.Merge, sb.Pos, b, star, sb.Unit.Hero);
                 TriggerDeployBurst(sb, sb.Unit);
-                // 反痛点 + 10 级绝技「OnMerge」：辅助好汉参与合成时当场爆出即时收益，10 级后追加独门绝技仪式！
+                // 广场大音箱 Lv.5 质变：合成 ≥3 星乡亲时全村 5 秒内最终伤害 +15%
+                if (star >= 3 && _mechDrumLv >= 5)
+                {
+                    _drumMergeT = 5f;
+                    Events.Add(new BattleEvent { Type = Ev.CastleMech, Slot = Meta.MechDrum, Value = _mechDrumLv, Pos = sb.Pos, Radius = 5f });
+                }
+                // 反痛点 + 10 级绝技「OnMerge」：辅助乡亲参与合成时当场爆出即时收益，10 级后追加独门绝技仪式！
                 if (supMerge)
                 {
                     int supBonus = 14 * star;
@@ -725,21 +888,78 @@ namespace Liangshan.Sim
             Phase = Phase.Running;
         }
 
+        /// <summary>v1.1.0 领取第 3 波「智多星锦囊」局内随机天胡奇遇。</summary>
+        public bool PickBoon(BoonKind kind)
+        {
+            if (kind == BoonKind.None) return false;
+            BoonPending = false;
+            ActiveBoon = kind;
+            if (kind == BoonKind.CheapHaste)
+            {
+                BoonHasteT = 12f;
+            }
+            else if (kind == BoonKind.FreeStarUp)
+            {
+                var cands = new List<Slot>();
+                foreach (var s in Slots) if (s.Unit != null && s.Unit.Star < 4) cands.Add(s);
+                cands.Sort((a, b) => a.Unit.Star.CompareTo(b.Unit.Star));
+                int upgraded = 0;
+                for (int i = 0; i < cands.Count && upgraded < 2; i++)
+                {
+                    var sl = cands[i];
+                    sl.Unit.Star++;
+                    upgraded++;
+                    Emit(Ev.Merge, sl.Pos, sl.Index, sl.Unit.Star, sl.Unit.Hero);
+                }
+                if (upgraded == 0 && HasEmptySlot()) Summon(true, 2);
+            }
+            else if (kind == BoonKind.CritBurn)
+            {
+                BoonCritBurnT = 20f;
+            }
+            return true;
+        }
+
+        /// <summary>v1.1.0 防线角楼「滚木天火」主动救场大杀器：震退眩晕全场 + 灼烧清屏（广告版额外回血 35%）。</summary>
+        public bool TriggerWallRescue(bool isAd)
+        {
+            if (isAd ? !CanAdWallRescue : !CanFreeWallRescue) return false;
+            WallRescueUsed++;
+            WallRescueCd = 18f;
+            float dmg = Math.Max(Lo.Atk, 50f) * (isAd ? 9.5f : 6.5f) * (1f + 0.14f * Math.Max(1, Wave));
+            for (int i = Enemies.Count - 1; i >= 0; i--)
+            {
+                var e = Enemies[i];
+                if (e.Dead || e.Escaped) continue;
+                if (!e.Def.IsBoss)
+                {
+                    e.Stun = Math.Max(e.Stun, e.Big ? 1.2f : 2.2f);
+                    ApplyKnock(e, e.Big ? 0.9f : 1.9f);
+                }
+                Deal(e, dmg * MetaMul(e), Lineup[0], true, true);
+            }
+            if (isAd && Wall > 0f)
+                HealWall(WallMax * 0.35f, new V2(0f, Layout.WallRowY), Lineup[0]);
+            Emit(Ev.WallRescue, new V2(0f, Layout.StopY + 1.4f), -1, isAd ? 2 : 1, Lineup[0]);
+            return true;
+        }
+
         void Grant(PerkDef p)
         {
             Perks[p.Id] = Level(p.Id) + 1;
-            if (p.Ult)
+            PickedPerks++;
+            if (!p.RoleGeneric && p.Ult)
             {
                 _ultOn[(int)p.Hero] = true;
                 UltTimer[(int)p.Hero] = 0.05f; // 拿到大招当场倾泻首轮神威，绝不干等冷却！
             }
-            if (p.Finisher)
+            if (!p.RoleGeneric && p.Finisher)
             {
                 ActivateAwaken(p.Hero, 0);
             }
             RebuildStats();
             Emit(Ev.Enhance, default, -1, p.Ult || p.Finisher ? 2 : p.Star ? 1 : 0, p.Hero);
-            if (!p.Ult && !p.Finisher && !p.Star) CheckAwaken(p.Hero);
+            if (!p.RoleGeneric && !p.Ult && !p.Finisher && !p.Star) CheckAwaken(p.Hero);
         }
 
         void ActivateAwaken(HeroId h, int totalPerks)
@@ -803,6 +1023,20 @@ namespace Liangshan.Sim
         bool UltLocked(PerkDef p) =>
             !p.Ult && !p.Finisher && (p.Eff == Eff.UltPow || p.Eff == Eff.UltCd) && Defs.Hero(p.Hero).Kind != Role.Support && !HasUlt(p.Hero);
 
+        bool HasRoleOnField(Role r)
+        {
+            foreach (var s in Slots)
+                if (s.Unit != null && s.Unit.Def.Kind == r) return true;
+            return false;
+        }
+
+        bool HasRoleInLineup(Role r)
+        {
+            foreach (var h in Lineup)
+                if (Defs.Hero(h).Kind == r) return true;
+            return false;
+        }
+
         PerkDef[] RollChoices(bool consume)
         {
             var pool = new List<PerkDef>();
@@ -819,16 +1053,47 @@ namespace Liangshan.Sim
                 if (p.Req != null && Level(p.Req) == 0 || GroupTaken(p)) continue;
                 pool.Add(p);
             }
+            if (Enhances >= 2 && Phase != Phase.Reels)
+            {
+                foreach (var p in Defs.RoleGenericPerks)
+                {
+                    if (Level(p.Id) >= p.Max) continue;
+                    if (!HasRoleInLineup(p.GenericRole) || !HasRoleOnField(p.GenericRole)) continue;
+                    pool.Add(p);
+                }
+            }
             if (pool.Count == 0) return null;
             if (!consume) return new PerkDef[0];
 
-            // 伪随机发牌保护：前两次低费强化若城墙上已有至少 2 名好汉，只从已在场好汉中出牌，开局绝不空抓。
+            // 伪随机发牌保护：前两次低费强化若防线上已有至少 2 名乡亲，只从已在场乡亲中出牌，开局绝不空抓。
             if (Enhances < 2)
             {
-                var onField = pool.FindAll(p => SlotOf(p.Hero) != null);
+                var onField = pool.FindAll(p => p.RoleGeneric || SlotOf(p.Hero) != null);
                 if (onField.Count >= 3) pool = onField;
             }
             var pick = new List<PerkDef>();
+            bool pickedGeneric = false;
+            if (ScriptedTutorial && Enhances == 0)
+            {
+                // 新手首次三选一：保底将场上最高星主力的核心弹幕/输出卡置入推荐位，选完立竿见影
+                HeroId starHero = Lineup[0];
+                int maxStar = -1;
+                foreach (var s in Slots)
+                    if (s.Unit != null && s.Unit.Star > maxStar) { maxStar = s.Unit.Star; starHero = s.Unit.Hero; }
+                PerkDef lead = null;
+                int leadRank = -1;
+                foreach (var p in pool)
+                {
+                    if (p.RoleGeneric || p.Hero != starHero) continue;
+                    int rnk = p.Eff == Eff.Count ? 4 : p.Eff == Eff.Split || p.Eff == Eff.Chain || p.Eff == Eff.Blast ? 3 : p.Eff == Eff.Dmg ? 2 : 1;
+                    if (rnk > leadRank) { leadRank = rnk; lead = p; }
+                }
+                if (lead != null)
+                {
+                    pick.Add(lead);
+                    pool.Remove(lead);
+                }
+            }
             while (pick.Count < 3 && pool.Count > 0)
             {
                 float sum = 0;
@@ -840,13 +1105,19 @@ namespace Liangshan.Sim
                     r -= Weight(pool[k]);
                     if (r <= 0) break;
                 }
-                pick.Add(pool[k]);
+                var chosen = pool[k];
+                pick.Add(chosen);
                 pool.RemoveAt(k);
+                if (chosen.RoleGeneric && !pickedGeneric)
+                {
+                    pickedGeneric = true;
+                    pool.RemoveAll(x => x.RoleGeneric); // 单次三选一最多出 1 张职业通用阵营卡，保稀缺感
+                }
             }
             return pick.ToArray();
         }
 
-        /// <summary>同一好汉同组的取舍卡（重手 / 快手）拿了一张，另一张不再出。</summary>
+        /// <summary>同一乡亲同组的取舍卡（重手 / 快手）拿了一张，另一张不再出。</summary>
         public bool GroupTaken(PerkDef p)
         {
             if (p.Group == null) return false;
@@ -859,9 +1130,14 @@ namespace Liangshan.Sim
             return false;
         }
 
-        /// <summary>场上星级越高的好汉权重越高；已拿满 5 级词条后适度收敛权重；有控制队友时提高联动卡权重，残血时提高翻盘卡权重。</summary>
+        /// <summary>场上星级越高的乡亲权重越高；已拿满 5 级词条后适度收敛权重；有控制队友时提高联动卡权重，残血时提高翻盘卡权重。</summary>
         float Weight(PerkDef p)
         {
+            if (p.RoleGeneric)
+            {
+                int roleN = RoleUnitsOnField(p.GenericRole);
+                return p.Weight * (0.85f + roleN * 0.25f);
+            }
             var s = SlotOf(p.Hero);
             int best = s?.Unit.Star ?? 0;
             float w = p.Weight * (best == 0 ? 0.28f : 1f + best * 0.3f);
@@ -898,8 +1174,8 @@ namespace Liangshan.Sim
 
         /// <summary>
         /// 老虎机（对标《永远的蔚蓝星球》真实随机摇奖）：
-        /// 常规 4 格、首领关 5 格，每格独立随机出银两或好汉头像（不再强制首领必出全同色）。
-        /// 1~2 格好汉汇总发 1 条对应好汉强化，≥3 格好汉最多发 2 条强化（严控上限绝不一次爆多条飞天）；全银两按 ReelJackpotMul 翻倍。
+        /// 常规 4 格、首领关 5 格，每格独立随机出金币或乡亲头像（不再强制首领必出全同色）。
+        /// 1~2 格乡亲汇总发 1 条对应乡亲强化，≥3 格乡亲最多发 2 条强化（严控上限绝不一次爆多条飞天）；全金币按 ReelJackpotMul 翻倍。
         /// </summary>
         public Reel[] SpinReels(bool forceJackpot = false)
         {
@@ -921,7 +1197,7 @@ namespace Liangshan.Sim
             int got = pool == null ? 0 : Math.Min(want, pool.Length);
             ReelPerks = new PerkDef[got];
             for (int i = 0; i < got; i++) ReelPerks[i] = pool[i];
-            // 强化抽不出来（都满级了）的格子折成银两。
+            // 强化抽不出来（都满级了）的格子折成金币。
             ReelExtraSilver = (want - got) * ReelSilver;
 
             ReelCellHeroes = new HeroId[cnt];
@@ -953,7 +1229,7 @@ namespace Liangshan.Sim
         public static int ReelPerkMax => Balance.Current.Economy.ReelPerkMax;
         public static int ReelPerkJackpot => Balance.Current.Economy.ReelPerkJackpot;
         public bool NextIsJackpot => JackpotReels > 0;
-        /// <summary>每格银两：收敛尾盘泡沫，够玩家爽快连点 1 强化 + 1~2 召唤而不冲垮经济约束。</summary>
+        /// <summary>每格金币：收敛尾盘泡沫，够玩家爽快连点 1 强化 + 1~2 召唤而不冲垮经济约束。</summary>
         public int ReelSilver
         {
             get
@@ -964,7 +1240,7 @@ namespace Liangshan.Sim
         }
         /// <summary>这一转定下的强化。</summary>
         public PerkDef[] ReelPerks { get; private set; } = new PerkDef[0];
-        /// <summary>每个滚轮格对应的好汉头像（仅当该格为 Reel.Perk 时使用，与上方发出的强化卡严格一一对应）。</summary>
+        /// <summary>每个滚轮格对应的乡亲头像（仅当该格为 Reel.Perk 时使用，与上方发出的强化卡严格一一对应）。</summary>
         public HeroId[] ReelCellHeroes { get; private set; } = new HeroId[0];
         public int ReelExtraSilver { get; private set; }
 
@@ -975,7 +1251,7 @@ namespace Liangshan.Sim
             return true;
         }
 
-        /// <summary>是否触发「超爽!!!」高光（全格相同、双强化大运、或 5 格凑出三银两+对子好汉满堂红）。</summary>
+        /// <summary>是否触发「超爽!!!」高光（全格相同、双强化大运、或 5 格凑出三金币+对子乡亲满堂红）。</summary>
         public static bool IsBigReelWin(Reel[] r)
         {
             if (r == null || r.Length == 0) return false;
@@ -985,7 +1261,7 @@ namespace Liangshan.Sim
             return perkCells >= 3 || (perkCells >= 2 && silverCells >= 3);
         }
 
-        /// <summary>这一转一共给多少银两。</summary>
+        /// <summary>这一转一共给多少金币。</summary>
         public int ReelSilverOf(Reel[] r)
         {
             bool all = IsAllSame(r);
@@ -1060,6 +1336,15 @@ namespace Liangshan.Sim
             Time += dt;
             if (HasteT > 0) { HasteT -= dt; if (HasteT <= 0) HasteMul = 1f; }
             if (ForgeT > 0) ForgeT -= dt;
+            if (BoonHasteT > 0f) BoonHasteT = Math.Max(0f, BoonHasteT - dt);
+            if (BoonCritBurnT > 0f) BoonCritBurnT = Math.Max(0f, BoonCritBurnT - dt);
+            if (WallRescueCd > 0f) WallRescueCd = Math.Max(0f, WallRescueCd - dt);
+            if (ComboFrenzyT > 0f) ComboFrenzyT = Math.Max(0f, ComboFrenzyT - dt);
+            if (Combo > 0)
+            {
+                ComboT -= dt;
+                if (ComboT <= 0f) { Combo = 0; ComboTier = 0; }
+            }
             for (int i = 0; i < _ultHaste.Length; i++) if (_ultHaste[i] > 0) _ultHaste[i] -= dt;
             _nearWallEnemy = false;
             foreach (var e in Enemies)
@@ -1072,6 +1357,7 @@ namespace Liangshan.Sim
             UpdateChannels(dt);
             UpdateUlts(dt);
             UpdateLord(dt);
+            UpdateMechs(dt);
             UpdateShots(dt);
             Enemies.RemoveAll(e => e.Dead || e.Escaped);
 
@@ -1150,12 +1436,12 @@ namespace Liangshan.Sim
                 _clearT += dt;
             }
             else _clearT = 0f;
-            bool due = WaveAge >= Defs.WaveTime || Lull && _clearT >= Defs.ClearBreath && WaveAge >= Defs.WaveMinTime;
+            bool due = WaveAge >= StageWaveTime || Lull && _clearT >= Defs.ClearBreath && WaveAge >= StageWaveMinTime;
             if (due && Wave < Stage.Waves)
             {
                 if (Stage.Mode != StageMode.Escort)
                 {
-                    int wBonus = Defs.WaveClearBonus(Wave);
+                    int wBonus = Defs.WaveClearBonus(Wave) + (ScriptedTutorial ? 15 : 0);
                     if (wBonus > 0)
                     {
                         Coins += wBonus;
@@ -1207,12 +1493,15 @@ namespace Liangshan.Sim
 
         void StartWave(int w)
         {
+            // 披风词条：第 2 波起每波自动回复一定比例防线生命
+            if (w >= 2 && Lo.WallWaveHealPct > 0f && Wall > 0f && Wall < WallMax)
+                HealWall(WallMax * Lo.WallWaveHealPct, new V2(0, Layout.WallRowY), Lineup[0]);
             float t0 = Time;
             var troops = Defs.WaveTroops(Stage, w, _rng);
             // 整波怪散着持续往下走（尤其前几波均匀散开铺满石板路，杜绝一波出完后中间空一大截断档）。
             int total = troops.Count;
             float startOff = 0.35f;
-            float endOff = Math.Max(startOff + 2f, Defs.WaveTime - 1.6f);
+            float endOff = Math.Max(startOff + 2f, StageWaveTime - 1.6f);
             float step = total <= 1 ? 0f : (endOff - startOff) / (total - 1f);
             float jitter = Math.Min(0.65f, step * 0.36f);
             for (int i = 0; i < total; i++)
@@ -1239,13 +1528,19 @@ namespace Liangshan.Sim
                 _queue.Add((t0 + 0.8f, Stage.BossKind, w % 2));
                 Events.Add(new BattleEvent { Type = Ev.BossComing, Slot = (int)Stage.BossKind, Value = w });
             }
-            if (w == Stage.RageWave)
+            if (w == Stage.RageWave && !ScriptedTutorial)
             {
                 Rage = true;
                 Emit(Ev.Rage, default, -1, w);
             }
             _queue.Sort((x, y) => y.at.CompareTo(x.at));
             Emit(Ev.WaveStart, default, -1, w);
+            if (w == 3 && !ScriptedTutorial && !BoonOffered && (Stage.Mode != StageMode.Main || Stage.No >= 2))
+            {
+                BoonOffered = true;
+                BoonPending = true;
+                Emit(Ev.BoonOffer, default, -1, w);
+            }
         }
 
         Enemy Spawn(EnemyKind kind, int gate, V2? at = null)
@@ -1255,6 +1550,7 @@ namespace Liangshan.Sim
                 && Stage.Mode == StageMode.Main && Wave == Balance.Current.WaveStage.MainBossWave);
             float tough = def.Big ? 1f : Defs.Tough(Wave);
             float hp = def.Hp * Defs.HpScale(Wave) * tough * Stage.HpMul * (stageLead ? Stage.BossMul : 1f);
+            if (ScriptedTutorial) hp *= stageLead ? 0.65f : 0.78f;
             int g = gate < 0 ? _rng.Int(2) : gate;
             float gx = Layout.GateX[g];
             float rMax = Math.Max(0.8f, Layout.RoadHalfW - def.Size * 0.22f);
@@ -1280,10 +1576,10 @@ namespace Liangshan.Sim
             return e;
         }
 
-        /// <summary>这个敌人贴墙后每秒打掉多少寨墙（狂暴已算进去）。</summary>
-        public float EnemyWallDps(Enemy e) => e.Def.WallDps * e.Tough * (Rage ? Balance.Current.WaveStage.RageAtkMul : 1f) * Stage.AtkMul;
+        /// <summary>这个敌人贴墙后每秒打掉多少寨墙（狂暴与首局新手护航已算进去）。</summary>
+        public float EnemyWallDps(Enemy e) => e.Def.WallDps * e.Tough * (Rage ? Balance.Current.WaveStage.RageAtkMul : 1f) * Stage.AtkMul * (ScriptedTutorial ? 0.72f : 1f);
 
-        /// <summary>本关核心怪物（控制在 3~4 种，新兵种逐关解锁，绝不一屏塞满六七种）。</summary>
+        /// <summary>本关核心外星军（控制在 3~4 种，新兵种逐关解锁，绝不一屏塞满六七种）。</summary>
         public List<EnemyKind> StageRoster()
         {
             var list = new List<EnemyKind>();
@@ -1320,7 +1616,7 @@ namespace Liangshan.Sim
 
         void UpdateEnemies(float dt)
         {
-            float atkMul = (Rage ? Balance.Current.WaveStage.RageAtkMul : 1f) * Stage.AtkMul;
+            float atkMul = (Rage ? Balance.Current.WaveStage.RageAtkMul : 1f) * Stage.AtkMul * (ScriptedTutorial ? 0.72f : 1f);
             int n = Enemies.Count;
             for (int i = 0; i < n; i++)
             {
@@ -1395,7 +1691,7 @@ namespace Liangshan.Sim
                     });
                     continue;
                 }
-                HitWall(dmg, e.Pos);
+                HitWall(dmg, e.Pos, e);
             }
             Separate(dt);
         }
@@ -1523,9 +1819,43 @@ namespace Liangshan.Sim
             if (any || boostHaste) Events.Add(new BattleEvent { Type = Ev.EnemyHeal, Pos = e.Pos, EnemyId = e.Id, Radius = rad });
         }
 
-        void HitWall(float dmg, V2 pos)
+        void HitWall(float dmg, V2 pos, Enemy attacker = null)
         {
+            // 钢板护村墙无敌期间：完全免伤并将所受伤害的 50% 转为寨墙回血
+            if (_mechShieldInvT > 0f)
+            {
+                HealWall(dmg * 0.50f, pos, Lineup[0]);
+                Events.Add(new BattleEvent { Type = Ev.WallHit, Pos = pos, Value = 0 });
+                return;
+            }
+            // 钢板护村墙 Lv.5 质变：飞行与远程敌军攻城伤害 -15%
+            bool isFlyOrRanged = attacker == null || attacker.Def.Flying
+                || attacker.Def.Kind == EnemyKind.Crossbow || attacker.Def.Kind == EnemyKind.CrossbowCapt
+                || attacker.Def.Kind == EnemyKind.Catapult || attacker.Def.Kind == EnemyKind.FireCart;
+            if (_mechShieldLv >= 5 && isFlyOrRanged) dmg *= 0.85f;
+            // 钢板护村墙被动格挡：概率完全免伤
+            if (_mechShieldLv > 0 && _rng.Chance(Meta.MechShieldBlockChance(_mechShieldLv)))
+            {
+                Events.Add(new BattleEvent { Type = Ev.WallHit, Pos = pos, Value = 0 });
+                Events.Add(new BattleEvent { Type = Ev.CastleMech, Slot = Meta.MechShield, Value = _mechShieldLv, Pos = pos, Radius = 0f });
+                return;
+            }
+            // 披风词条「防线反伤」：对近战攻城敌军造成固定反伤
+            if (Lo.WallReflectPct > 0f && attacker != null && !attacker.Dead)
+                Deal(attacker, Lo.Atk * Lo.WallReflectPct, Lineup[0], false, true);
+
             dmg *= 1f - Lo.WallResist;
+            if (WallShield > 0f)
+            {
+                float absorb = Math.Min(WallShield, dmg);
+                WallShield -= absorb;
+                dmg -= absorb;
+                if (dmg <= 0.01f)
+                {
+                    Events.Add(new BattleEvent { Type = Ev.WallHit, Pos = pos, Value = 0 });
+                    return;
+                }
+            }
             Wall -= dmg;
             Events.Add(new BattleEvent { Type = Ev.WallHit, Pos = pos, Value = (int)dmg });
             if (Wall > 0 && WallMax > 0)
@@ -1537,10 +1867,18 @@ namespace Liangshan.Sim
                     TriggerWallDropSig();
                 }
             }
+            // 披风特技「罡风护主」：首次跌破半血震慑全屏 + 附加护盾
             if (!Rallied && Lo.FlagStun > 0 && Wall > 0 && Wall < WallMax * 0.5f) Rally();
+            // 钢板护村墙保命：首次跌破 30% 血量触发 3 秒无敌回血
+            if (_mechShieldLv > 0 && !_mechShieldInvUsed && Wall > 0 && Wall < WallMax * 0.30f)
+            {
+                _mechShieldInvUsed = true;
+                _mechShieldInvT = 3.0f;
+                Events.Add(new BattleEvent { Type = Ev.CastleMech, Slot = Meta.MechShield, Value = _mechShieldLv, Pos = new V2(0, Layout.WallRowY), Radius = 3.0f });
+            }
         }
 
-        /// <summary>10 级绝技「城墙反击」（鲁智深大闹五台山 / 李逵黑旋风）：寨墙每损失 10% 生命，全场同名好汉立刻怒吼反击！</summary>
+        /// <summary>10 级绝技「防线反击」（鲁智深大闹五台山 / 李逵黑旋风）：寨墙每损失 10% 生命，全场同名乡亲立刻怒吼反击！</summary>
         void TriggerWallDropSig()
         {
             foreach (var s in Slots)
@@ -1562,7 +1900,13 @@ namespace Liangshan.Sim
         {
             Rallied = true;
             foreach (var e in Enemies)
-                if (!e.Dead && !e.Escaped) e.Stun = Math.Max(e.Stun, e.Def.IsBoss ? Lo.FlagStun * 0.3f : Lo.FlagStun);
+                if (!e.Dead && !e.Escaped) e.Stun = Math.Max(e.Stun, e.Def.IsBoss ? Lo.FlagStun * 0.35f : Lo.FlagStun);
+            if (Lo.CloakShieldPct > 0f && WallMax > 0f)
+            {
+                float add = WallMax * Lo.CloakShieldPct;
+                WallShield += add;
+                WallShieldMax = Math.Max(WallShieldMax, WallShield);
+            }
             Events.Add(new BattleEvent { Type = Ev.Rally, Pos = new V2(0, Layout.WallRowY), Radius = Lo.FlagStun });
         }
 
@@ -1604,27 +1948,36 @@ namespace Liangshan.Sim
             }
         }
 
-        // ---------------- 好汉数值 ----------------
+        // ---------------- 乡亲数值 ----------------
 
-        /// <summary>局外 1 星基础攻击（含寨主攻击、等级、职业加成、全军增伤、上阵羁绊）× 局内强化 × 关卡增益 × 光环 × 本命觉醒。</summary>
+        /// <summary>局外 1 星基础攻击（6 大独立乘区：攻击区 × 乡亲职业区 × 全局底座终伤 × 玩法特效区 × 局内选卡图腾 × 羁绊/光环）。</summary>
         public float HeroDmgMul(HeroId h)
         {
             var d = Defs.Hero(h);
-            float m = Lo.Atk * Lo.HeroDmg[(int)h] * Lo.RoleDmg[(int)d.Kind] * Lo.DmgMul;
+            float avatarDmg = Lo.LordSkin == 1 ? AvatarStacks * 0.04f : Lo.LordSkin == 3 ? AvatarStacks * 0.05f : 0f;
+            float baseGlobal = Lo.DmgMul
+                + Math.Min(5, LordCastStacks) * Lo.LordCastDmgStack
+                + avatarDmg
+                + (_drumMergeT > 0f ? 0.15f : 0f)
+                + (_mechFlagT > 0f && _mechFlagLv >= 10 ? 0.20f : 0f);
+            float modeMul = Lo.ModeDmgMul + _mainStageDmg;
+            float perkMul = 1f + Math.Min(15, PickedPerks) * Lo.PerkDmgStack;
+            float m = Lo.Atk * Lo.HeroDmg[(int)h] * Lo.RoleDmg[(int)d.Kind] * baseGlobal * modeMul * perkMul;
             if (InLineup(h)) m *= 1f + _roleSynergy + _bondRoleDmg[(int)d.Kind];
             m *= Math.Max(0.3f, 1f + Stat(h, Eff.Dmg)) * (1f + DmgAura);
             if (_awakened[(int)h]) m *= 1f + Defs.AwakenDmgBonus;
             if (Stage.BuffRole.HasValue && d.Kind == Stage.BuffRole.Value) m *= 1f + Stage.BuffPct;
             if (ForgeT > 0) m *= 1f + ForgeV;
+            if (ScriptedTutorial) m *= 1.12f;
             return m;
         }
 
-        /// <summary>好汉攻击：伤害倍率 × 星级 × 等级带来的技能伤害。技能一下（或法师一跳）的伤害再乘系数。</summary>
+        /// <summary>乡亲攻击：伤害倍率 × 星级 × 等级带来的技能伤害。技能一下（或法师一跳）的伤害再乘系数。</summary>
         public float HeroAtk(HeroId h, int star) => HeroDmgMul(h) * Defs.StarMul[star - 1] * Lo.SkillPow[(int)h];
 
         public float AtkPower(HeroId h, int star) => Defs.Hero(h).Coef * HeroAtk(h, star);
 
-        /// <summary>某个具体格子上的好汉面板攻击（含最高星「最强一击」与「众星捧月」共鸣加成）。</summary>
+        /// <summary>某个具体格子上的乡亲面板攻击（含最高星「最强一击」与「众星捧月」共鸣加成）。</summary>
         public float SlotHeroAtk(Slot s)
         {
             if (s?.Unit == null) return 0f;
@@ -1648,7 +2001,7 @@ namespace Liangshan.Sim
             return a;
         }
 
-        /// <summary>某位好汉本局已积累的专属常规词条层数（驱动大招动态继承增伤，上限计 8 层）。</summary>
+        /// <summary>某位乡亲本局已积累的专属常规词条层数（驱动大招动态继承增伤，上限计 8 层）。</summary>
         public int HeroPerkStacks(HeroId h)
         {
             int n = 0;
@@ -1668,7 +2021,7 @@ namespace Liangshan.Sim
             return n;
         }
 
-        /// <summary>大招威力 = 好汉攻击 × 大招强化 × 本好汉已选词条层数动态继承（默认每层 +12%）；CastUlt 里再乘 UltCoef。</summary>
+        /// <summary>大招威力 = 乡亲攻击 × 大招强化 × 本乡亲已选词条层数动态继承（默认每层 +12%）；CastUlt 里再乘 UltCoef。</summary>
         public float UltPower(HeroId h, int star)
         {
             float p = HeroAtk(h, star) * (1f + Stat(h, Eff.UltPow)) * (1f + Balance.Current.Combat.UltPerkStackBonus * HeroPerkStacks(h));
@@ -1692,12 +2045,15 @@ namespace Liangshan.Sim
         public float HeroSpeedMul(HeroId h)
         {
             float m = Lo.AllSpeed * Lo.HeroSpeed[(int)h] * Math.Max(0.3f, 1f + Stat(h, Eff.Speed)) * (1f + Aura) * (HasteT > 0 ? HasteMul : 1f) * (_awakened[(int)h] ? 1f + Defs.AwakenSpeedBonus : 1f);
+            if (Lo.LordSkin == 2 && AvatarStacks > 0) m *= 1f + AvatarStacks * 0.03f;
+            if (_mechFlagT > 0f) m *= 1f + _mechFlagSpd;
             if (_ultHaste[(int)h] > 0) m *= h == HeroId.YanQing ? 1.45f : 1.35f;
             if (h == HeroId.WuSong && _nearWallEnemy && HasSig(h)) m *= 1f + HeroKits.Of(h).SigV;
+            if (BoonHasteT > 0f) m *= 1.30f;
             return m;
         }
 
-        /// <summary>棋盘空间联动：智多星吴用左右相邻格的好汉额外获得 +16% 攻击速度。</summary>
+        /// <summary>棋盘空间联动：智多星吴用左右相邻格的乡亲额外获得 +16% 攻击速度。</summary>
         public float AdjSpeedMul(Slot s)
         {
             if (s?.Unit == null) return 1f;
@@ -1712,7 +2068,9 @@ namespace Liangshan.Sim
 
         public float HeroRange(HeroId h) => Defs.Hero(h).Range + Stat(h, Eff.Range);
 
-        public float CritRate(HeroId h) => Math.Min(0.85f, Lo.Crit + _bondCrit + Stat(h, Eff.Crit));
+        public float ComboCritBonus => ComboFrenzyT <= 0f ? 0f : ComboTier >= 4 ? 0.15f : ComboTier == 3 ? 0.10f : ComboTier == 2 ? 0.06f : 0f;
+
+        public float CritRate(HeroId h) => Math.Min(0.85f, Lo.Crit + _bondCrit + Stat(h, Eff.Crit) + (_mechFlagT > 0f ? _mechFlagCrit : 0f) + ComboCritBonus);
 
         public float UltCd(HeroId h)
             => Defs.Hero(h).UltCd * Lo.UltCd * (Lo.Lv[(int)h] >= 25 ? 0.85f : 1f) * (1f - Math.Min(0.6f, Stat(h, Eff.UltCd)));
@@ -2521,7 +2879,7 @@ namespace Liangshan.Sim
             }
         }
 
-        /// <summary>近战好汉「刀气」沿列推进实时判定：弯月刀罡实际切过敌人时当场掉血并触发刀光火星，不在空白路面悬空爆受击。</summary>
+        /// <summary>近战乡亲「刀气」沿列推进实时判定：弯月刀罡实际切过敌人时当场掉血并触发刀光火星，不在空白路面悬空爆受击。</summary>
         void StepQi(Shot s)
         {
             float k = M.Clamp01(s.T / Math.Max(0.0001f, s.Dur));
@@ -2545,27 +2903,76 @@ namespace Liangshan.Sim
             }
         }
 
-        /// <summary>主公剑气实时波前推进判定：剑冠前缘扫过敌军当前实时坐标的瞬间触发掉血、受击红闪、后仰击退与斩痕星闪。</summary>
+        /// <summary>主公剑气实时波前推进判定：兼容天书 8 阶绝学（宽锋/破军/天罡）与 4 把武器幻化元素机制。</summary>
         void StepLordSlash(Shot s)
         {
-            float waveR = Math.Min(Layout.HalfW, Math.Max(0f, s.T) * Defs.LordWaveSpeed + 0.16f);
+            float wide = Math.Max(1f, s.Scale);
+            float maxR = Layout.HalfW * wide;
+            float waveR = Math.Min(maxR, Math.Max(0f, s.T) * Defs.LordWaveSpeed * wide + 0.16f);
+            bool thunderDone = false;
             for (int j = 0; j < Enemies.Count; j++)
             {
                 var e = Enemies[j];
-                if (e.Dead || e.Escaped || !Layout.InLordRange(e.Pos)) continue;
+                if (e.Dead || e.Escaped) continue;
+                bool inRange = wide > 1.01f
+                    ? (e.Pos.Y >= Layout.WallRowY - 0.1f && (e.Pos - s.From).Len <= maxR)
+                    : Layout.InLordRange(e.Pos);
+                if (!inRange) continue;
                 if (s.Hit != null && s.Hit.Contains(e.Id)) continue;
                 if ((e.Pos - s.From).Len > waveR) continue;
                 if (s.Hit == null) s.Hit = new List<int>(16);
                 s.Hit.Add(e.Id);
-                bool crit = _rng.Chance(Math.Min(0.8f, Lo.Crit));
+                bool crit = s.Split || _rng.Chance(Math.Min(0.85f, Lo.Crit));
                 float dmg = crit ? s.Damage * Lo.CritDmg : s.Damage;
+                // 武器幻化「高压电喇叭」：对首领额外 +25% 伤害
+                if (Lo.WeaponSkin == 3 && e.Def.IsBoss) dmg *= 1.25f;
                 DamageLord(e, dmg, crit);
-                if (!e.Dead && !e.Def.IsBoss)
-                    TryStun(e, s);
+                if (!e.Dead)
+                {
+                    // 天书 2 阶震慑（非首领 0.8s，首领 0.3s）
+                    if (s.Stun > 0f)
+                        e.Stun = Math.Max(e.Stun, e.Def.IsBoss ? s.Stun * 0.375f : s.Stun);
+                    // 天书 6 阶破军：附加 4 秒破甲易伤
+                    if (Lo.LordArmorBreak > 0f)
+                    {
+                        e.Vuln = Math.Max(e.Vuln, Lo.LordArmorBreak);
+                        e.VulnT = Math.Max(e.VulnT, 4f);
+                    }
+                    // 武器幻化 1「液氮冰筒」：2.5s 减速 + 非首领 0.6s 冰冻
+                    if (Lo.WeaponSkin == 1)
+                    {
+                        e.SlowT = Math.Max(e.SlowT, 2.5f);
+                        if (!e.Def.IsBoss) e.Stun = Math.Max(e.Stun, 0.6f);
+                    }
+                    // 武器幻化 2「烈焰喇叭」：4s 灼烧 + 减疗
+                    else if (Lo.WeaponSkin == 2)
+                    {
+                        e.BurnT = Math.Max(e.BurnT, 4f);
+                        e.BurnDps = Math.Max(e.BurnDps, s.Damage * 0.18f);
+                        if (e.BurnTick <= 0f) e.BurnTick = Defs.BurnEvery;
+                        e.BurnBy = Lineup[0];
+                        e.AntiHeal = true;
+                    }
+                    // 武器幻化 3「高压电喇叭」：命中主目标触发 3 道连锁天雷
+                    else if (Lo.WeaponSkin == 3 && !thunderDone)
+                    {
+                        thunderDone = true;
+                        int bolts = 0;
+                        for (int k = 0; k < Enemies.Count && bolts < 3; k++)
+                        {
+                            var o = Enemies[k];
+                            if (o.Dead || o.Escaped || o.Id == e.Id) continue;
+                            if ((o.Pos - e.Pos).Len > 3.2f) continue;
+                            bolts++;
+                            DamageLord(o, s.Damage * 0.40f, false);
+                            Events.Add(new BattleEvent { Type = Ev.Hit, From = e.Pos, Pos = o.Pos, Shot = ShotKind.Lightning, Radius = 0.55f, EnemyId = o.Id });
+                        }
+                    }
+                }
                 Events.Add(new BattleEvent
                 {
                     Type = Ev.Hit, From = s.From, Pos = e.Pos,
-                    Shot = ShotKind.Slash, Radius = 0.72f, Crit = crit, EnemyId = e.Id
+                    Shot = ShotKind.Slash, Radius = 0.72f * wide, Crit = crit, EnemyId = e.Id, Value = Lo.WeaponSkin
                 });
             }
         }
@@ -3154,7 +3561,7 @@ namespace Liangshan.Sim
 
         /// <summary>
         /// 沿 from→aim 的直线，排在落点身位之后的敌人，由近到远，最多 max 个。
-        /// 同一排（沿射线没有拉开半个身位）不算；射线宽度按真实战场怪物体积放宽，杜绝身后怪擦肩漏穿！
+        /// 同一排（沿射线没有拉开半个身位）不算；射线宽度按真实战场外星军体积放宽，杜绝身后怪擦肩漏穿！
         /// </summary>
         List<Enemy> LineBehind(V2 from, V2 aim, int skipId, int max)
         {
@@ -3235,11 +3642,11 @@ namespace Liangshan.Sim
             }
         }
 
-        /// <summary>克制关系：重甲减物理、怕法术；飞行被射手克制。</summary>
-        public static float Affinity(EnemyDef e, HeroDef h)
+        /// <summary>克制关系：重甲减物理（吃披风无视物抗）、怕法术；飞行被射手克制。</summary>
+        public static float Affinity(EnemyDef e, HeroDef h, float armorPen = 0f)
         {
             float m = 1f;
-            if (h.Physical) m *= 1f - e.PhysResist;
+            if (h.Physical) m *= 1f - e.PhysResist * (1f - Math.Max(0f, Math.Min(0.85f, armorPen)));
             else m *= 1f + e.MagicWeak;
             if (h.Kind == Role.Archer) m *= 1f + e.ArcherWeak;
             return m;
@@ -3250,7 +3657,7 @@ namespace Liangshan.Sim
             if (e.Dead) return;
             var hd = Defs.Hero(h);
             var kit = HeroKits.Of(h);
-            dmg *= Affinity(e.Def, hd);
+            dmg *= Affinity(e.Def, hd, Lo.ArmorPen);
             // 1 级个人特性增伤（斩杀 / 猎禽 / 破马 / 精英虎威 / 控将）
             if (kit.Trait == TraitKind.LowHpDmg && e.Hp < e.MaxHp * 0.4f) dmg *= 1f + kit.TraitV;
             else if (kit.Trait == TraitKind.EliteBonus && e.Big) dmg *= 1f + kit.TraitV;
@@ -3266,7 +3673,8 @@ namespace Liangshan.Sim
             }
             if (h == HeroId.ShiXiu && HasLv20(h) && Wall < WallMax * 0.5f) dmg *= 1.30f;
             if (e.Big) dmg *= 1f + Stat(h, Eff.Elite) + _bondElite;
-            if (e.Def.Flying) dmg *= 1f + Stat(h, Eff.Fly) + _bondFlyCav;
+            if (e.Def.Flying) dmg *= 1f + Stat(h, Eff.Fly) + _bondFlyCav + Lo.FlyDmg;
+            if (e.Def.PhysResist > 0.05f && Lo.ArmorDmg > 0f) dmg *= 1f + Lo.ArmorDmg;
             if (e.Mounted) dmg *= 1f + Stat(h, Eff.Cav) + _bondFlyCav;
             if (e.SlowT > 0 || e.Stun > 0)
             {
@@ -3278,7 +3686,7 @@ namespace Liangshan.Sim
             if (exec > 0 && e.Hp < e.MaxHp * 0.5f) dmg *= 1f + exec;
             if (Wave <= 3 && Lo.EarlyWaveDmg > 0) dmg *= 1f + Lo.EarlyWaveDmg;
             dmg *= MetaMul(e);
-            // 汤隆在场特性「百炼锋芒」：暴击时全军暴击伤害小幅提升（纯白板 100% 暴击断言局无汤隆在场时不干扰）
+            // 汤隆在场特性「百炼锋芒」：暴击时全村暴击伤害小幅提升（纯白板 100% 暴击断言局无汤隆在场时不干扰）
             if (crit && SlotOf(HeroId.TangLong) != null && Lo.Crit < 0.99f)
             {
                 var forge = HeroKits.Of(HeroId.TangLong);
@@ -3327,10 +3735,10 @@ namespace Liangshan.Sim
             }
         }
 
-        /// <summary>局外对精英/首领专属加成（全军增伤 Lo.DmgMul 已统一计入面板攻击 HeroDmgMul 与 LordPower）。</summary>
+        /// <summary>局外对精英/首领专属加成（全村增伤 Lo.DmgMul 已统一计入面板攻击 HeroDmgMul 与 LordPower）。</summary>
         float MetaMul(Enemy e) => e.Def.IsBoss ? Lo.BossDmg : e.Def.Rank == EnemyRank.Elite ? Lo.EliteDmg : 1f;
 
-        /// <summary>寨主剑气：物理伤害，不吃好汉强化。</summary>
+        /// <summary>村长剑气：物理伤害，不吃乡亲强化。</summary>
         void DamageLord(Enemy e, float dmg, bool crit)
         {
             if (e.Dead) return;
@@ -3379,6 +3787,23 @@ namespace Liangshan.Sim
             if (lord) LordDamage += dealt;
             else DamageBy[(int)h] += dealt;
             Events.Add(new BattleEvent { Type = Ev.Damage, Pos = e.Pos, Value = (int)Math.Ceiling(dmg), Hero = h, Crit = crit, EnemyId = e.Id, Shot = lord ? ShotKind.Slash : default });
+            if (BoonCritBurn && crit && !dot && !lord && !_inBoonSplash && dmg > 1f)
+            {
+                _inBoonSplash = true;
+                float splash = dmg * 0.24f;
+                int hitCount = 0;
+                for (int si = 0; si < Enemies.Count && hitCount < 3; si++)
+                {
+                    var o = Enemies[si];
+                    if (o == e || o.Dead || o.Escaped) continue;
+                    if ((o.Pos - e.Pos).Len <= 1.55f)
+                    {
+                        Deal(o, splash, h, false, false, true);
+                        hitCount++;
+                    }
+                }
+                _inBoonSplash = false;
+            }
             if (e.Hp > 0)
             {
                 if ((e.Def.IsBoss || e.IsStageLeader) && Stage.Mode != StageMode.Escort)
@@ -3401,6 +3826,19 @@ namespace Liangshan.Sim
             }
             e.Dead = true;
             Kills++;
+            Combo++;
+            if (Combo > MaxCombo) MaxCombo = Combo;
+            ComboT = ComboWindowSec;
+            for (int ti = ComboMilestones.Length - 1; ti >= 0; ti--)
+            {
+                if (Combo >= ComboMilestones[ti] && ComboTier < ti + 1)
+                {
+                    ComboTier = ti + 1;
+                    if (ComboTier >= 2) ComboFrenzyT = ComboTier >= 4 ? 6.0f : ComboTier == 3 ? 5.0f : 4.0f;
+                    Emit(Ev.ComboMilestone, e.Pos, ComboTier, Combo, h);
+                    break;
+                }
+            }
             int coin = Defs.KillCoin(e.Def, Wave, CoinAura);
             // 普通关第4波守关主精英对齐原第4波统领基础赏银，保证玩家单局经济曲线一分不少
             if (e.IsStageLeader && !e.Def.IsBoss)
@@ -3409,6 +3847,8 @@ namespace Liangshan.Sim
                 int leadBase = (int)Math.Round(340f * eco.BigKillCoinMul * (1f + CoinAura));
                 if (leadBase > coin) coin = leadBase;
             }
+            if (e.Def.Rank == EnemyRank.Elite && Lo.EliteCoinBonus > 0f)
+                coin = (int)Math.Round(coin * (1f + Lo.EliteCoinBonus));
             Coins += coin;
             CoinsFromKills += coin;
             Events.Add(new BattleEvent { Type = Ev.Kill, Pos = e.Pos, Value = coin, EnemyId = e.Id, Hero = h });
@@ -3445,9 +3885,9 @@ namespace Liangshan.Sim
             }
         }
 
-        // ---------------- 寨主技能 ----------------
+        // ---------------- 村长技能 ----------------
 
-        public float LordPower => Lo.Atk * Lo.LordPct * Lo.LordMul * Lo.DmgMul;
+        public float LordPower => Lo.Atk * Lo.LordPct * Lo.LordMul * (Lo.DmgMul + Math.Min(5, LordCastStacks) * Lo.LordCastDmgStack) * (Lo.ModeDmgMul + _mainStageDmg);
         /// <summary>天书连斩时每道剑气间隔秒数。</summary>
         public const float LordHitGap = 0.45f;
 
@@ -3455,11 +3895,16 @@ namespace Liangshan.Sim
         {
             LordT -= dt;
             if (LordT > 0) return;
+            float wide = Math.Max(1f, Lo.LordWideMul);
+            float maxR = Layout.HalfW * wide;
             var pool = new List<Enemy>();
             foreach (var e in Enemies)
             {
-                if (e.Dead || e.Escaped || !Layout.InLordRange(e.Pos)) continue;
-                pool.Add(e);
+                if (e.Dead || e.Escaped) continue;
+                bool inRange = wide > 1.01f
+                    ? (e.Pos.Y >= Layout.WallRowY - 0.1f && (e.Pos - Layout.LordOrigin).Len <= maxR)
+                    : Layout.InLordRange(e.Pos);
+                if (inRange) pool.Add(e);
             }
             // 一直等的话，冷却圈会停在满圈上，看起来像卡住。过了宽限就空过这一轮，圈按下一轮冷却重新转。
             if (pool.Count == 0 && LordT > -Defs.LordHold) return;
@@ -3469,17 +3914,242 @@ namespace Liangshan.Sim
             var origin = Layout.LordOrigin;
             var aim = LordCrowdAim(pool);
             LordCasts++;
+            if (Lo.LordCastDmgStack > 0f && LordCastStacks < 5) LordCastStacks++;
             int hits = Math.Max(1, Lo.LordHits);
             for (int k = 0; k < hits; k++)
                 Shots.Add(new Shot
                 {
                     Id = _nextId++, Kind = ShotKind.Slash, From = origin, To = aim, TargetId = -1,
                     T = -k * LordHitGap,
-                    Dur = Layout.LordFlightTime + 0.04f,
+                    Dur = Layout.LordFlightTime * wide + 0.04f,
                     Damage = LordPower, Ult = true,
+                    Scale = wide,
+                    Split = k == 2 && Lo.LordThirdCrit, // 第 3 道剑气必暴标记
                     Stun = Lo.LordStun, StunChance = Lo.LordStun > 0 ? 1f : 0f,
                 });
-            Events.Add(new BattleEvent { Type = Ev.LordSkill, Pos = origin, From = aim, Slot = hits, Value = LordCasts });
+            Events.Add(new BattleEvent { Type = Ev.LordSkill, Pos = origin, From = aim, Slot = hits, Value = LordCasts, EnemyId = Lo.WeaponSkin });
+            // 阶段三 · 村长法相大招：每 2 次挥剑自动降临专属法相威能
+            if (Lo.LordSkin > 0 && LordCasts % 2 == 0)
+                TriggerLordAvatar(aim);
+        }
+
+        void TriggerLordAvatar(V2 aim)
+        {
+            if (AvatarStacks < 5) AvatarStacks++;
+            var center = new V2(0f, Layout.StopY + 3.2f);
+            if (Lo.LordSkin == 1)
+            {
+                // 雪乡棉袄 · 冷库寒流：冻结前排 + 全村终伤叠层；配液氮冰筒冻时 1.2s -> 1.8s
+                float freezeDur = Lo.WeaponSkin == 1 ? 1.8f : 1.2f;
+                float dmg = Lo.Atk * 1.4f * Lo.DmgMul;
+                for (int i = 0; i < Enemies.Count; i++)
+                {
+                    var e = Enemies[i];
+                    if (e.Dead || e.Escaped || e.Pos.Y > Layout.StopY + 7.5f) continue;
+                    DamageLord(e, dmg, false);
+                    if (!e.Dead)
+                    {
+                        e.SlowT = Math.Max(e.SlowT, 3.0f);
+                        if (!e.Def.IsBoss) e.Stun = Math.Max(e.Stun, freezeDur);
+                    }
+                }
+            }
+            else if (Lo.LordSkin == 2)
+            {
+                // 红火村长 · 辣椒火箭：全屏 220% 爆燃 + 5s 灼烧 + 全村攻速叠层；配烈焰喇叭对灼烧怪 +35%
+                float baseDmg = Lo.Atk * 2.2f * Lo.DmgMul;
+                for (int i = 0; i < Enemies.Count; i++)
+                {
+                    var e = Enemies[i];
+                    if (e.Dead || e.Escaped) continue;
+                    float d = baseDmg * (Lo.WeaponSkin == 2 && e.BurnT > 0f ? 1.35f : 1f);
+                    DamageLord(e, d, false);
+                    if (!e.Dead)
+                    {
+                        e.BurnT = Math.Max(e.BurnT, 5f);
+                        e.BurnDps = Math.Max(e.BurnDps, baseDmg * 0.16f);
+                        if (e.BurnTick <= 0f) e.BurnTick = Defs.BurnEvery;
+                        e.BurnBy = Lineup[0];
+                    }
+                }
+            }
+            else if (Lo.LordSkin == 3)
+            {
+                // 星际村长 · 拖拉机冲锋：全屏击退 + 18% 易伤 6s + 全村终伤叠层；配高压电喇叭追加 2 道锁首领天雷
+                float baseDmg = Lo.Atk * 1.8f * Lo.DmgMul;
+                Enemy topTarget = null;
+                for (int i = 0; i < Enemies.Count; i++)
+                {
+                    var e = Enemies[i];
+                    if (e.Dead || e.Escaped) continue;
+                    e.Pos = new V2(e.Pos.X, Math.Min(Layout.SpawnY - 0.5f, e.Pos.Y + (e.Def.IsBoss ? 0.45f : 1.35f)));
+                    e.Vuln = Math.Max(e.Vuln, 0.18f);
+                    e.VulnT = Math.Max(e.VulnT, 6f);
+                    DamageLord(e, baseDmg, false);
+                    if (!e.Dead && (topTarget == null || (e.Def.IsBoss && !topTarget.Def.IsBoss) || e.Hp > topTarget.Hp))
+                        topTarget = e;
+                }
+                if (Lo.WeaponSkin == 3 && topTarget != null && !topTarget.Dead)
+                {
+                    float bolt = Lo.Atk * 2.4f * Lo.DmgMul;
+                    for (int k = 0; k < 2 && !topTarget.Dead; k++)
+                    {
+                        DamageLord(topTarget, bolt, true);
+                        Events.Add(new BattleEvent { Type = Ev.Hit, Shot = ShotKind.Lightning, From = new V2(topTarget.Pos.X, topTarget.Pos.Y + 3.2f), Pos = topTarget.Pos, Hero = Lineup[0] });
+                    }
+                }
+            }
+            Events.Add(new BattleEvent { Type = Ev.LordAvatar, Slot = Lo.LordSkin, Value = AvatarStacks, Pos = center });
+        }
+
+        // ---------------- 村口防线机关（6 大水浒机关：自动触发 + 主动释放） ----------------
+
+        public bool CanCastMech(int slotIdx)
+        {
+            if (Phase != Phase.Running || Lo.MechIds == null || slotIdx < 0 || slotIdx >= Lo.MechIds.Length) return false;
+            int mid = Lo.MechIds[slotIdx];
+            if (mid < 0 || mid >= Meta.MechCount || !Meta.CastleMechs[mid].Active) return false;
+            return MechCd[slotIdx] <= 0.01f;
+        }
+
+        public bool CastMech(int slotIdx)
+        {
+            if (!CanCastMech(slotIdx)) return false;
+            int mid = Lo.MechIds[slotIdx];
+            int lv = slotIdx < Lo.MechLvs.Length ? Lo.MechLvs[slotIdx] : 1;
+            var def = Meta.CastleMechs[mid];
+            MechDur[slotIdx] = def.Cooldown;
+            MechCd[slotIdx] = def.Cooldown;
+
+            if (mid == Meta.MechFlag)
+            {
+                _mechFlagLv = lv;
+                _mechFlagT = 8f;
+                _mechFlagSpd = 0.23f + 0.02f * lv;
+                _mechFlagCrit = 0.09f + 0.01f * lv;
+                if (lv >= 5)
+                {
+                    foreach (var h in Lineup)
+                        UltTimer[(int)h] = Math.Max(0.05f, UltTimer[(int)h] - 3f);
+                }
+                Events.Add(new BattleEvent { Type = Ev.CastleMech, Slot = mid, Value = lv, Pos = new V2(0, Layout.WallRowY + 0.6f), Radius = 8f });
+                return true;
+            }
+            if (mid == Meta.MechCannon)
+            {
+                _cannonLv = lv;
+                _cannonLeft = 6 + lv / 2;
+                _cannonTick = 0.05f;
+                Events.Add(new BattleEvent { Type = Ev.CastleMech, Slot = mid, Value = lv, Pos = new V2(0, Layout.WallRowY + 1.2f), Radius = 2.2f });
+                return true;
+            }
+            if (mid == Meta.MechHook)
+            {
+                var center = new V2(0f, Layout.StopY + 2.2f);
+                float dmg = Lo.Atk * (1.3f + 0.18f * lv) * Lo.DmgMul;
+                for (int i = 0; i < Enemies.Count; i++)
+                {
+                    var e = Enemies[i];
+                    if (e.Dead || e.Escaped || e.Pos.Y > Layout.StopY + 6.8f) continue;
+                    if (!e.Def.IsBoss)
+                        e.Pos = new V2(center.X + _rng.Range(-0.45f, 0.45f), center.Y + _rng.Range(-0.35f, 0.35f));
+                    e.Shield = 0f;
+                    e.Guard = 0;
+                    if (lv >= 5) { e.Vuln = Math.Max(e.Vuln, 0.20f); e.VulnT = Math.Max(e.VulnT, 6f); }
+                    if (lv >= 10) e.Stun = Math.Max(e.Stun, e.Def.IsBoss ? 0.5f : 1.5f);
+                    DamageLord(e, dmg, false);
+                }
+                Events.Add(new BattleEvent { Type = Ev.CastleMech, Slot = mid, Value = lv, Pos = center, Radius = 3.2f });
+                return true;
+            }
+            return false;
+        }
+
+        void UpdateMechs(float dt)
+        {
+            if (_mechFlagT > 0f) _mechFlagT = Math.Max(0f, _mechFlagT - dt);
+            if (_drumMergeT > 0f) _drumMergeT = Math.Max(0f, _drumMergeT - dt);
+            if (_mechShieldInvT > 0f)
+            {
+                _mechShieldInvT -= dt;
+                if (_mechShieldInvT <= 0f)
+                {
+                    _mechShieldInvT = 0f;
+                    if (_mechShieldLv >= 10 && WallMax > 0f)
+                    {
+                        float add = WallMax * 0.18f;
+                        WallShield += add;
+                        WallShieldMax = Math.Max(WallShieldMax, WallShield);
+                    }
+                }
+            }
+            if (MechCd != null)
+            {
+                for (int i = 0; i < MechCd.Length; i++)
+                    if (MechCd[i] > 0f) MechCd[i] = Math.Max(0f, MechCd[i] - dt);
+            }
+            // 村口礼花炮多轮轰炸
+            if (_cannonLeft > 0)
+            {
+                _cannonTick -= dt;
+                if (_cannonTick <= 0f)
+                {
+                    _cannonTick = 0.45f;
+                    _cannonLeft--;
+                    var target = Densest(99f, false);
+                    if (target != null)
+                    {
+                        var pos = target.Pos;
+                        float rad = 1.85f;
+                        float baseDmg = Lo.Atk * (1.8f + 0.22f * _cannonLv) * Lo.DmgMul;
+                        bool lastShot = _cannonLeft == 0 && _cannonLv >= 10;
+                        for (int i = 0; i < Enemies.Count; i++)
+                        {
+                            var e = Enemies[i];
+                            if (e.Dead || e.Escaped || (e.Pos - pos).Len > rad) continue;
+                            float d = baseDmg * (_cannonLv >= 5 && e.Big ? 1.5f : 1f);
+                            DamageLord(e, d, lastShot);
+                            if (!e.Dead)
+                            {
+                                e.BurnT = Math.Max(e.BurnT, 5f);
+                                e.BurnDps = Math.Max(e.BurnDps, baseDmg * 0.16f);
+                                if (e.BurnTick <= 0f) e.BurnTick = Defs.BurnEvery;
+                                e.BurnBy = Lineup[0];
+                                if (lastShot) e.Stun = Math.Max(e.Stun, e.Def.IsBoss ? 0.5f : 1.5f);
+                            }
+                        }
+                        Events.Add(new BattleEvent { Type = Ev.Explode, Pos = pos, Radius = lastShot ? 2.4f : rad, Value = 0 });
+                    }
+                }
+            }
+            // 地刺减速带每 14 秒自动震荡
+            if (_mechTrapLv > 0)
+            {
+                _mechTrapT -= dt;
+                if (_mechTrapT <= 0f)
+                {
+                    _mechTrapT = Meta.CastleMechs[Meta.MechTrap].Cooldown;
+                    float maxY = Layout.StopY + (_mechTrapLv >= 5 ? 4.5f : 3.2f);
+                    float dmg = Lo.Atk * (1.1f + 0.15f * _mechTrapLv) * Lo.DmgMul;
+                    float stun = 1.4f + (_mechTrapLv >= 5 ? 0.6f : 0f);
+                    bool any = false;
+                    for (int i = 0; i < Enemies.Count; i++)
+                    {
+                        var e = Enemies[i];
+                        if (e.Dead || e.Escaped || e.Def.Flying || e.Pos.Y > maxY) continue;
+                        any = true;
+                        DamageLord(e, dmg, false);
+                        if (!e.Dead)
+                        {
+                            e.Stun = Math.Max(e.Stun, e.Def.IsBoss ? stun * 0.35f : stun);
+                            e.SlowT = Math.Max(e.SlowT, 5f);
+                            if (_mechTrapLv >= 10) { e.Vuln = Math.Max(e.Vuln, 0.15f); e.VulnT = Math.Max(e.VulnT, 60f); }
+                        }
+                    }
+                    if (any)
+                        Events.Add(new BattleEvent { Type = Ev.CastleMech, Slot = Meta.MechTrap, Value = _mechTrapLv, Pos = new V2(0, Layout.StopY + 1.4f), Radius = maxY - Layout.StopY });
+                }
+            }
         }
 
         /// <summary>半圆里最密的一团人的中心。人少的那一侧即使更近也不抢剑气。</summary>
@@ -3555,16 +4225,22 @@ namespace Liangshan.Sim
             return targets;
         }
 
-        /// <summary>首领 &gt; 精英 &gt; 血最多。</summary>
+        /// <summary>首领 &gt; 精英 &gt; 血最多（分级比较，彻底避免后期亿级血量淹没常量偏移）。</summary>
         Enemy Strongest()
         {
             Enemy best = null;
-            float bs = -1;
+            int bestTier = -1;
+            float bestHp = -1f;
             foreach (var e in Enemies)
             {
                 if (e.Dead || e.Pos.Y > Layout.EngageY - 0.3f) continue;
-                float s = e.Hp + (e.Def.IsBoss ? 1e7f : e.Big ? 1e6f : 0);
-                if (s > bs) { bs = s; best = e; }
+                int tier = e.Def.IsBoss ? 2 : e.Big ? 1 : 0;
+                if (tier > bestTier || (tier == bestTier && e.Hp > bestHp))
+                {
+                    bestTier = tier;
+                    bestHp = e.Hp;
+                    best = e;
+                }
             }
             return best;
         }

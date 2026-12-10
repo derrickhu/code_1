@@ -2,7 +2,7 @@ using System;
 
 namespace Liangshan.Sim
 {
-    /// <summary>关卡三宝箱、天书、杏黄旗、装备品质、聚义宴、扫荡、寨主等级。</summary>
+    /// <summary>关卡三宝箱、天书、杏黄旗、装备品质、聚义宴、扫荡、村长等级。</summary>
     public static partial class Meta
     {
         // ---------------- 关卡三宝箱 ----------------
@@ -20,7 +20,7 @@ namespace Liangshan.Sim
             return s.Stars[level - 1] >= k + 1;
         }
 
-        /// <summary>玩家在主界面自己开。随机碎片落到当前阵容里的一位好汉。</summary>
+        /// <summary>玩家在主界面自己开。随机碎片落到当前阵容里的一位乡亲。</summary>
         public static Rewards OpenLevelChest(SaveData s, int level, int k, Rng rng)
         {
             if (!CanOpenLevelChest(s, level, k)) return null;
@@ -43,7 +43,7 @@ namespace Liangshan.Sim
             return n;
         }
 
-        /// <summary>第 n 关第 k 个宝箱。逢 5 的关卡满血箱换成玄女天书和玄铁。</summary>
+        /// <summary>第 n 关第 k 个宝箱。前期（前两章）开箱大方投放大喇叭券助推爽抽成型，全关满血金箱必掉大喇叭券与高阶材料。</summary>
         public static Rewards LevelChestReward(int n, int k)
         {
             var r = new Rewards();
@@ -52,42 +52,65 @@ namespace Liangshan.Sim
             switch (k)
             {
                 case 0:
-                    r.Add(Cur.Copper, 500 + 50 * n);
-                    r.Add(Cur.Iron, 4 + n / 4);
-                    r.Add(Cur.AnyShard, 2 + ch);
+                    r.Add(Cur.Copper, 950 + 100 * n);
+                    r.Add(Cur.Iron, 11 + n * 6 / 5);
+                    r.Add(Cur.AnyShard, 2 + (ch + 1) / 2);
+                    if (n <= 20 || n % 3 == 0) r.Add(Cur.Token, 1);
                     break;
                 case 1:
-                    r.Add(Cur.Page, 10 + n / 2);
-                    r.Add(Cur.Silk, 100 + 10 * n);
-                    r.Add(Cur.AnyShard, 3 + ch);
-                    r.Add(Cur.Copper, 800 + 60 * n);
+                    r.Add(Cur.Page, 8 + n / 3);
+                    r.Add(Cur.Silk, 80 + 8 * n);
+                    r.Add(Cur.Copper, 1200 + 95 * n);
+                    r.Add(Cur.AnyShard, 3 + ch / 2);
+                    r.Add(n % 2 == 0 ? Cur.GearBox : Cur.Hammer, 1);
+                    if (n <= 10 && (n % 2 == 0 || big)) r.Add(Cur.Token, 1);
                     break;
                 default:
                     if (big)
                     {
-                        r.Add(Cur.Meteor, 2 + ch);
-                        r.Add(Cur.Tome, ch <= 2 ? 2 : 3);
+                        r.Add(Cur.Meteor, 2 + (ch + 1) / 2);
+                        r.Add(Cur.Tome, n % 10 == 0 ? 2 : 1);
                     }
-                    else r.Add(Cur.Page, 25 + n);
-                    r.Add(Cur.Ingot, big ? 150 : 100);
-                    r.Add(Cur.Silk, 200 + 20 * n);
+                    else
+                    {
+                        r.Add(Cur.Page, 14 + n / 2);
+                        r.Add(Cur.Refine, 2);
+                    }
+                    r.Add(Cur.Ingot, big ? 150 : 90);
+                    r.Add(Cur.Token, big && (n <= 20 || n % 10 == 0) ? 2 : 1);
+                    r.Add(Cur.Silk, 120 + 10 * n);
                     r.Add(Cur.GearBox, 1);
-                    r.Add(Cur.AnyShard, 4 + ch);
                     break;
             }
             return r;
         }
 
-        // ---------------- 扫荡 ----------------
+        // ---------------- 扫荡（1星通关即解锁，每日免费 3 次，每次点一下只扫 1 次；用完再看广告，每次 +1，最多 7 次） ----------------
 
-        /// <summary>三个宝箱都拿到的关卡可以扫荡：花体力直接拿一局胜利的常规奖励。</summary>
-        public static bool CanSweep(SaveData s, int level) => level <= s.Cleared && s.LevelChest[level - 1] == 7;
+        /// <summary>任意已通关主线关卡（1星起）即可扫荡，卡关时无需满血三星也能把体力转化为全维战力。</summary>
+        public static bool CanSweep(SaveData s, int level) => level >= 1 && level <= s.Cleared;
 
         public static Rewards Sweep(SaveData s, LevelDef st, Rng rng)
         {
-            if (!CanSweep(s, st.No) || !Spend(s, Cur.Stamina, BattleStamina)) return null;
+            if (!CanSweep(s, st.No) || SweepLeft(s) <= 0 || !Spend(s, Cur.Stamina, BattleStamina)) return null;
+            s.SweepUsed++;
             var r = BattleRewards(s, st, true, st.Waves, 1f, 0, rng);
+
+            // 扫荡惊喜掉落：18% 掉大喇叭券（6次必出保底），18% 轮换掉装备箱或破译扳手
+            s.SweepTokenPity++;
+            if (s.SweepTokenPity >= 6 || rng.Chance(0.18f))
+            {
+                s.SweepTokenPity = 0;
+                r.Add(Cur.Token, 1);
+            }
+            if (rng.Chance(0.18f))
+            {
+                var extra = (s.SweepBoxTurn++ & 1) == 0 ? Cur.GearBox : Cur.Hammer;
+                r.Add(extra, 1);
+            }
+
             Give(s, r);
+            r.Drops.Add(DropEquip(s, st.No, 0, rng));
             s.Battles++;
             s.Wins++;
             Progress(s, Act.Battle);
@@ -96,12 +119,99 @@ namespace Liangshan.Sim
             return r;
         }
 
-        // ---------------- 天书（寨主技能） ----------------
+        /// <summary>一次领完多场扫荡。次数按剩余额度和调用方给定的体力上限裁剪，奖励合并成一份。</summary>
+        public static Rewards SweepBatch(SaveData s, LevelDef st, int times, Rng rng)
+        {
+            if (times <= 0) return null;
+            Rewards total = null;
+            for (int i = 0; i < times; i++)
+            {
+                var one = Sweep(s, st, rng);
+                if (one == null) break;
+                if (total == null) total = one;
+                else
+                {
+                    foreach (var it in one.Items) total.Add(it.Cur, it.N, it.Hero);
+                    foreach (var eq in one.Drops) total.Drops.Add(eq);
+                }
+            }
+            return total;
+        }
 
-        public const int PageMax = 30;
-        public static int PageCost(int lv) => 10 + 5 * lv;
-        public static int PageCopper(int lv) => 500 + 200 * lv;
-        public const float PageLord = 0.06f, PageDmg = 0.005f;
+        /// <summary>校场演武免体力速战：今日首胜（或通关第8关后）可直接消耗次数秒领满额胜利奖励。</summary>
+        public static bool CanQuickDaily(SaveData s) => s.DailyWonDay == s.Day + 1 || s.Cleared >= 8;
+
+        public static Rewards SweepDaily(SaveData s, int today, Rng rng)
+        {
+            int maxDaily = DailyTriesMax + s.AdDailyTries;
+            if (!CanQuickDaily(s) || s.DailyTries >= maxDaily) return null;
+            s.DailyTries++;
+            var st = Defs.DailyStage(s.Cleared, today);
+            var r = BattleRewards(s, st, true, st.Waves, 1f, 0, rng);
+            Give(s, r);
+            r.Drops.Add(DropEquip(s, Math.Max(1, s.Cleared), 1, rng));
+            s.Battles++;
+            s.Wins++;
+            s.DailyWonDay = s.Day + 1;
+            Progress(s, Act.Battle);
+            Progress(s, Act.Win);
+            return r;
+        }
+
+        /// <summary>智取生辰纲免体力一键扫荡（对标星球矿场）：首次手打定标后，每日免费/广告次数直接按最高纪录与当前主线进度秒领。</summary>
+        public static int EscortSweepPorters(SaveData s) => Math.Max(12, s.BestEscortPorters);
+
+        public static bool CanSweepEscort(SaveData s) => s.BestEscortPorters > 0 || s.Cleared >= 10;
+
+        public static Rewards SweepEscort(SaveData s, Rng rng)
+        {
+            int maxEscort = EscortTriesMax + s.AdEscortTries;
+            if (!CanSweepEscort(s) || s.EscortTries >= maxEscort) return null;
+            s.EscortTries++;
+            int refCleared = Math.Max(s.Cleared, s.BestEscortStage);
+            var st = Defs.EscortStage(refCleared);
+            int porters = Math.Min(st.Waves * st.PorterCount, EscortSweepPorters(s));
+            var r = BattleRewards(s, st, true, st.Waves, 1f, porters, rng);
+            Give(s, r);
+            if (porters >= 4) r.Drops.Add(DropEquip(s, Math.Max(1, s.Cleared), 1, rng));
+            if (porters >= 10) r.Drops.Add(DropEquip(s, Math.Max(1, s.Cleared), 1, rng));
+            s.Battles++;
+            s.Wins++;
+            Progress(s, Act.Battle);
+            Progress(s, Act.Win);
+            return r;
+        }
+
+        // ---------------- 武器 · 神兵剑诀（左轨残页修为 + 右轨 8 阶天书绝学） ----------------
+
+        public const int PageMax = 200;
+        public static int PageCost(int lv) => lv < 15 ? 8 + 3 * lv : lv < 100 ? 53 + (lv - 15) * 4 : 393 + (lv - 100) * 3;
+        public static int PageCopper(int lv) => lv < 20 ? 300 + 140 * lv : lv < 100 ? 300 + 140 * lv + (lv - 19) * 140 : 25640 + (lv - 100) * 320;
+        public const float PageLord = 0.05f, PageAtkPerLv = 2f;
+        public static float PageAtk(int lv) => PageAtkPerLv * Math.Max(0, lv);
+
+        /// <summary>左轨剑诀每 5 级里程碑轮换（防线生命 +2% / 开局能量币 +6 / 全局终伤 +1%）。</summary>
+        public static void PageMilestoneSum(int lv, out float wall, out int coins, out float dmg)
+        {
+            wall = 0f; coins = 0; dmg = 0f;
+            int m = Math.Max(0, lv) / 5;
+            for (int k = 1; k <= m; k++)
+            {
+                int r = (k - 1) % 3;
+                if (r == 0) wall += 0.02f;
+                else if (r == 1) coins += 6;
+                else dmg += 0.01f;
+            }
+        }
+
+        public static string PageNextMilestoneText(int lv)
+        {
+            int nextStep = (lv / 5 + 1) * 5;
+            if (nextStep > PageMax) return "喊话秘笈已满级";
+            int r = (nextStep / 5 - 1) % 3;
+            string bonus = r == 0 ? "防线生命 +2%" : r == 1 ? "开局能量币 +6" : "全局最终伤害 +1%";
+            return $"Lv.{nextStep} 里程碑：{bonus}";
+        }
 
         public static bool CanPage(SaveData s) => s.PageLv < PageMax && s.Pages >= PageCost(s.PageLv) && s.Copper >= PageCopper(s.PageLv);
 
@@ -111,16 +221,20 @@ namespace Liangshan.Sim
             s.Pages -= PageCost(s.PageLv);
             s.Copper -= PageCopper(s.PageLv);
             s.PageLv++;
+            Progress(s, Act.Talent);
             return true;
         }
 
         public static readonly (string Name, string Desc, int Cost)[] TomeNodes =
         {
             ("声波·二连", "全村集合连轰两道扩音声波", 2),
-            ("声波·震慑", "扩音声波命中的非首领外星人眩晕 0.8 秒", 3),
-            ("声波·破甲", "扩音声波对精英、首领伤害 +60%", 4),
-            ("声波·疾", "全村集合冷却 -20%", 5),
-            ("声波·三连", "全村集合连轰三道扩音声波", 6),
+            ("声波·震慑", "扩音声波命中的外星人眩晕 0.8 秒（首领 0.3 秒）", 2),
+            ("声波·广域", "扩音声波宽度与覆盖范围 +35%", 3),
+            ("声波·破甲", "扩音声波对精英、首领外星人伤害 +60%", 3),
+            ("声波·疾", "全村集合冷却 -20%", 4),
+            ("声波·震裂", "扩音声波命中附加破甲 4 秒，外星人受乡亲伤害 +15%", 4),
+            ("声波·三连", "全村集合连轰三道扩音声波", 5),
+            ("声波·超载", "第 3 道声波必暴击，每次喊话本局全村终伤 +3%（上限 5 层）", 6),
         };
 
         public static bool CanTome(SaveData s) => s.TomeNodes < TomeNodes.Length && s.Tomes >= TomeNodes[s.TomeNodes].Cost;
@@ -225,28 +339,27 @@ namespace Liangshan.Sim
 
         public struct GearDrop
         {
-            public int Slot, Quality, Iron;
+            public int Slot, Quality, Tier, Iron;
             public bool Upgraded;
+            public EquipData Item;
         }
 
-        /// <summary>开一个装备箱：随机部位、品质（精良 65 / 史诗 28 / 传说 7）。比身上的好就换上，否则熔成精铁。</summary>
+        /// <summary>开一个神兵装备箱：直接掉落 1 件当阶高品实体装备（保底蓝起、高概率紫/金/红）进背包，若比身上强则自动标记推荐换装。</summary>
         public static GearDrop? OpenGearBox(SaveData s, Rng rng)
         {
             if (s.GearBoxes <= 0) return null;
             s.GearBoxes--;
-            float r = rng.F() * 100;
-            var d = new GearDrop { Slot = rng.Int(Equips.Length), Quality = r < 65 ? 1 : r < 93 ? 2 : 3 };
-            if (d.Quality > s.EquipQ[d.Slot])
+            var eq = DropEquip(s, Math.Max(1, s.Cleared + 1), 2, rng);
+            var cur = GetEquipped(s, eq.Slot);
+            bool better = cur == null || EquipItemScore(eq) > EquipItemScore(cur);
+            return new GearDrop
             {
-                s.EquipQ[d.Slot] = d.Quality;
-                d.Upgraded = true;
-            }
-            else
-            {
-                d.Iron = 8 * (d.Quality + 1);
-                s.Iron += d.Iron;
-            }
-            return d;
+                Slot = eq.Slot,
+                Quality = eq.Quality,
+                Tier = eq.Tier,
+                Upgraded = better,
+                Item = eq,
+            };
         }
 
         // ---------------- 聚义宴（定时体力） ----------------
@@ -270,50 +383,45 @@ namespace Liangshan.Sim
             return n * MealStamina;
         }
 
-        // ---------------- 巡山锦缎 ----------------
+        // ---------------- 巡村锦缎 ----------------
 
         public static float IdleSilkPerHour(SaveData s) => 20 + 2 * s.Cleared;
 
-        // ---------------- 寨主等级（只做展示） ----------------
+        // ---------------- 村长等级（每级提供真实轻属性：攻击 +2、防线生命 +1.5%） ----------------
 
-        public static int LordLevel(SaveData s, out float progress)
+        public static int LordLevelFromExp(int exp, out float progress)
         {
-            int exp = s.Wins * 20 + s.Cleared * 60 + s.Battles * 5;
             int lv = 1;
             while (exp >= 100 + 60 * (lv - 1)) { exp -= 100 + 60 * (lv - 1); lv++; }
             progress = exp / (float)(100 + 60 * (lv - 1));
             return lv;
         }
 
+        public static int LordLevel(SaveData s, out float progress) =>
+            LordLevelFromExp(s.Wins * 20 + s.Cleared * 60 + s.Battles * 5, out progress);
+
         // ---------------- 汇总到战斗 ----------------
 
         static void ApplyExtras(SaveData s, Loadout lo)
         {
+            // 左轨剑诀修为：基础攻 + 剑气倍率 + 每 5 级里程碑（墙血/金币/独立全局终伤）
+            lo.Atk += PageAtk(s.PageLv);
             lo.LordPct *= 1f + PageLord * s.PageLv;
-            lo.DmgMul = 1f + PageDmg * s.PageLv;
+            PageMilestoneSum(s.PageLv, out var pWall, out var pCoins, out var pDmg);
+            lo.WallMul += pWall;
+            lo.StartCoins += pCoins;
+            lo.DmgMul = 1f + pDmg;
+
+            // 右轨 8 阶天书绝学
             if (s.TomeNodes >= 1) lo.LordHits = 2;
             if (s.TomeNodes >= 2) lo.LordStun = 0.8f;
-            if (s.TomeNodes >= 3) lo.LordBig = 1.6f;
-            if (s.TomeNodes >= 4) lo.LordCd *= 0.8f;
-            if (s.TomeNodes >= 5) lo.LordHits = 3;
+            if (s.TomeNodes >= 3) lo.LordWideMul = 1.35f;
+            if (s.TomeNodes >= 4) lo.LordBig = 1.6f;
+            if (s.TomeNodes >= 5) lo.LordCdMul *= 0.8f;
+            if (s.TomeNodes >= 6) lo.LordArmorBreak = 0.15f;
+            if (s.TomeNodes >= 7) lo.LordHits = 3;
+            if (s.TomeNodes >= 8) { lo.LordThirdCrit = true; lo.LordCastDmgStack += 0.03f; }
 
-            lo.WallMul += FlagWall(s.FlagLv);
-            lo.FlagStun = FlagStunSec(s.FlagLv);
-            for (int i = 0; i < FlagSlots(s.FlagLv); i++)
-            {
-                if (!AffixOf(s, i, out int kind, out int q)) continue;
-                float v = FlagValue(kind, q);
-                switch (kind)
-                {
-                    case 0: lo.DmgMul += v; break;
-                    case 1: lo.EliteDmg += v; break;
-                    case 2: lo.BossDmg += v; break;
-                    case 3: lo.WallMul += v; break;
-                    case 4: lo.AllSpeed += v; break;
-                    case 5: lo.Crit += v; break;
-                    default: lo.RoleDmg[kind - 6] += v; break;
-                }
-            }
             ApplyTotemsAndCloak(s, lo);
         }
     }

@@ -81,6 +81,7 @@ namespace Liangshan
         public void SparkStreaks(Vector2 pos, int n, float len, float speed, Color c, float dur = 0.24f, int order = 9548,
             float gravity = 6f, Vector2? dir = null, float spread = 180f)
         {
+            if (Sfx.LowPerf) n = Mathf.Max(1, (n + 1) / 2);
             var spr = Art.Img("fx_spark");
             float baseAng = dir.HasValue ? Mathf.Atan2(dir.Value.y, dir.Value.x) * Mathf.Rad2Deg : 90f;
             for (int i = 0; i < n; i++)
@@ -564,7 +565,19 @@ namespace Liangshan
                 }
                 j.T += dt;
                 float k = Mathf.Clamp01(j.T / j.Dur);
-                j.Step(k);
+                if (j.Step != null)
+                {
+                    try
+                    {
+                        j.Step(k);
+                    }
+                    catch (Exception e)
+                    {
+                        Analytics.ReportCaughtException("WorldFx.Step:" + (j.Go ? j.Go.name : "null"), e);
+                        _jobs.RemoveAt(i);
+                        continue;
+                    }
+                }
                 if (k < 1f) continue;
                 _jobs.RemoveAt(i);
                 if (j.Release) Release(j.Go);
@@ -838,11 +851,11 @@ namespace Liangshan
         public static readonly Color QiIce = new Color(0.78f, 0.97f, 1f), QiCyan = new Color(0.30f, 0.80f, 1f), QiDeep = new Color(0.08f, 0.36f, 0.95f), QiShade = new Color(0.03f, 0.10f, 0.36f);
 
         /// <summary>
-        /// 寨主剑气（1:1 像素级对标《永远的蔚蓝星球》动态圆拱三叉皇冠水幕剑气）：
+        /// 村长扩音声波（1:1 像素级对标《永远的蔚蓝星球》动态圆拱三叉皇冠水幕扩音声波）：
         /// 1) 顶冠：象牙白渐变浅柠香槟金三叉皇冠浪冠 + 正中镂空天青菱形纹章（◇），首帧同步初始化零跳变，1倍速沉稳顺滑推进；
         /// 2) 剑身：天蔚蓝咬合口 -> 清透亮青绿松石 -> 孔雀深海青蓝宽幅水瀑笔触（纵向层流滚动，零果冻扭曲，中腹微透石砖）；
         /// 3) 4帧逐帧倾泻拉丝流带 + 暖杏香槟破空肩纱 + 底部紫晶横裂隙；
-        /// 4) 层级压在 9480..9494，让 9620+ 的敌军受击绯红弯月斩痕与横向白炽镜头十字闪清脆绽放在剑气正上方！
+        /// 4) 层级压在 9480..9494，让 9620+ 的外星军受击绯红弯月斩痕与横向白炽镜头十字闪清脆绽放在扩音声波正上方！
         /// </summary>
         public void SwordWave(Vector2 from, Vector2 to)
         {
@@ -1002,7 +1015,7 @@ namespace Liangshan
             });
         }
 
-        /// <summary>剑气尾流中的竖向修长针芒四芒星（★），闪烁拉伸后消散。</summary>
+        /// <summary>扩音声波尾流中的竖向修长针芒四芒星（★），闪烁拉伸后消散。</summary>
         void WakeStarGlint(Vector2 pos, Vector2 dir, float size)
         {
             var sr = Take(Art.Img("fx_qi_flare_v"), pos, 1f, 9494, Color.white.A(0), true);
@@ -1018,7 +1031,7 @@ namespace Liangshan
             });
         }
 
-        /// <summary>剑气命中敌军时的横向白炽镜头十字闪（层级 9632 置于剑气正上方，绝不被剑气遮挡！）。</summary>
+        /// <summary>扩音声波命中外星军时的横向白炽镜头十字闪（层级 9632 置于扩音声波正上方，绝不被扩音声波遮挡！）。</summary>
         public void SlashHitFlare(Vector2 pos, bool crit)
         {
             var sr = Take(Art.Img("fx_qi_flare_v"), pos, 1f, 9632, Color.white, true);
@@ -1035,7 +1048,7 @@ namespace Liangshan
             });
         }
 
-        /// <summary>剑气命中敌军时的绯红弯月破甲斩痕（层级 9626 置于剑气正上方，凌厉挥砍可见！）。</summary>
+        /// <summary>扩音声波命中外星军时的绯红弯月破甲斩痕（层级 9626 置于扩音声波正上方，凌厉挥砍可见！）。</summary>
         public void CrimsonCrescent(Vector2 pos, Vector2 flyDir, bool crit)
         {
             float baseDeg = Mathf.Atan2(flyDir.y, flyDir.x) * Mathf.Rad2Deg - 90f + UnityEngine.Random.Range(-26f, 26f);
@@ -1055,7 +1068,7 @@ namespace Liangshan
             });
         }
 
-        /// <summary>剑气两侧刮过的风痕：亮头在前，随刃口一起往前冲，很快散掉。</summary>
+        /// <summary>扩音声波两侧刮过的风痕：亮头在前，随刃口一起往前冲，很快散掉。</summary>
         void WindStreak(Vector2 pos, Vector2 dir, float len)
         {
             var sr = Take(Art.Img("fx_qi_streak"), pos, 1f, 9587, QiIce.A(0), true);
@@ -1070,7 +1083,7 @@ namespace Liangshan
             });
         }
 
-        /// <summary>地上被剑气犁开的一道痕：随刃口往前长，暗槽打底、青光描芯，留一会儿再淡。</summary>
+        /// <summary>地上被扩音声波犁开的一道痕：随刃口往前长，暗槽打底、青光描芯，留一会儿再淡。</summary>
         void Scar(Vector2 from, Vector2 dir, float reach)
         {
             float deg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
@@ -1621,7 +1634,7 @@ namespace Liangshan
 
         /// <summary>
         /// 跳字种类。每类有自己的字体、上下渐变、描边和动作：
-        /// 普攻白字小跳，暴击大号橙红渐变配爆裂底猛砸，宋江剑气冰蓝，治疗绿、银两金、掉血红，
+        /// 普攻白字小跳，暴击大号橙红渐变配爆裂底猛砸，村长声波冰蓝，治疗绿、能量币金、掉血红，
         /// 增益带上升箭头慢慢升，状态字灰白小字，招式名毛笔字压水墨笔触。
         /// </summary>
         public enum Tx { Hit, Crit, Slash, Wall, Heal, Gain, Buff, Status, Skill }
@@ -1666,6 +1679,8 @@ namespace Liangshan
         public void Say(Vector2 world, string s, Tx kind, Color? tint = null, float scale = 1f)
         {
             if (_textLayer == null) return;
+            if (Sfx.LowPerf && kind == Tx.Hit && _liveTexts >= 12) return;
+            if (Sfx.LowPerf && _liveTexts >= 22 && kind != Tx.Crit && kind != Tx.Skill && kind != Tx.Wall) return;
             var tc = tint ?? (kind == Tx.Skill ? Pal.Hex("FFC63A") : kind == Tx.Buff ? Pal.Hex("8CF060") : Color.white);
             Font font = Fonts.Number;
             int size = 40;
@@ -1862,7 +1877,7 @@ namespace Liangshan
             return t;
         }
 
-        /// <summary>好汉头顶精致小增益Buff条：斜切鎏金立体胶囊底 + 双翼疾风金徽 + 层数渐变字。切关由 ClearAll 统一清场。</summary>
+        /// <summary>乡亲头顶精致小增益Buff条：斜切鎏金立体胶囊底 + 双翼疾风金徽 + 层数渐变字。切关由 ClearAll 统一清场。</summary>
         public RectTransform BuffBar(out Text label)
         {
             var rt = Ui.Rect(_textLayer, "buffBar");
@@ -1897,6 +1912,7 @@ namespace Liangshan
 
         public void Shake(float amp, float dur = 0.25f)
         {
+            if (Sfx.LowPerf) amp *= 0.55f;
             if (amp < _shake * (_shakeT > 0 ? 1 : 0)) return;
             _shake = amp;
             _shakeT = dur;
