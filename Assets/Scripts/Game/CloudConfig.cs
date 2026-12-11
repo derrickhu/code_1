@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Gp.PublishSdk;
 
 namespace Liangshan
 {
@@ -41,7 +42,7 @@ namespace Liangshan
             return list.Count > 0 ? string.Join(",", list) : "";
         }
 
-        /// <summary>微信分场景激励视频广告位映射表（5 个已开通分组广告位覆盖全部 26 个激励视频细分入口）。</summary>
+        /// <summary>微信分场景激励视频广告位映射表（5 个已开通分组广告位覆盖全部 29 个激励视频细分入口）。</summary>
         static readonly Dictionary<string, string> WeChatSceneAdUnits = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "start_2star",      "adunit-6233ca9f96b05e36" },
@@ -63,14 +64,20 @@ namespace Liangshan
             { "main_sweep",       "adunit-3e808f8ac0bd9209" },
             { "daily_extra",      "adunit-3e808f8ac0bd9209" },
             { "escort_extra",     "adunit-3e808f8ac0bd9209" },
+            { "coop_extra_try",   "adunit-3e808f8ac0bd9209" },
+            { "endless_extra",    "adunit-3e808f8ac0bd9209" },
             { "speed2",           "adunit-c5587bc19363af50" },
             { "auto_host",        "adunit-c5587bc19363af50" },
             { "swap_unit",        "adunit-c5587bc19363af50" },
+            { "wall_rescue",      "adunit-c5587bc19363af50" },
             { "reroll",           "adunit-c5587bc19363af50" },
             { "take_all",         "adunit-c5587bc19363af50" },
             { "reel_jackpot",     "adunit-c5587bc19363af50" },
             { "revive",           "adunit-fe7a8a11e1ea7ee9" },
         };
+
+        public static bool HasExplicitWeChatScene(string scene) =>
+            !string.IsNullOrEmpty(scene) && WeChatSceneAdUnits.ContainsKey(scene);
 
         public static string GetWeChatAdUnitId(string scene)
         {
@@ -79,7 +86,7 @@ namespace Liangshan
             return RewardedAdUnitId;
         }
 
-        /// <summary>抖音分场景激励视频广告位映射表（5 个分组广告位覆盖全部 26 个激励视频细分入口）。</summary>
+        /// <summary>抖音分场景激励视频广告位映射表（5 个分组广告位覆盖全部 29 个激励视频细分入口）。</summary>
         static readonly Dictionary<string, string> DouyinSceneAdUnits = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "start_2star",      "1nbibg488beg3t4ahs" },
@@ -101,9 +108,12 @@ namespace Liangshan
             { "main_sweep",       "mcs8desnlr2a80go8v" },
             { "daily_extra",      "mcs8desnlr2a80go8v" },
             { "escort_extra",     "mcs8desnlr2a80go8v" },
+            { "coop_extra_try",   "mcs8desnlr2a80go8v" },
+            { "endless_extra",    "mcs8desnlr2a80go8v" },
             { "speed2",           "1alnffp680mg2gdah1" },
             { "auto_host",        "1alnffp680mg2gdah1" },
             { "swap_unit",        "1alnffp680mg2gdah1" },
+            { "wall_rescue",      "1alnffp680mg2gdah1" },
             { "reroll",           "1alnffp680mg2gdah1" },
             { "take_all",         "1alnffp680mg2gdah1" },
             { "reel_jackpot",     "1alnffp680mg2gdah1" },
@@ -119,8 +129,8 @@ namespace Liangshan
 
         public const string AssetCdn = "https://726f-rosa-env-d7grf78r5dbd37323-1414200063.tcb.qcloud.la/" + GameKey;
 
-        public const string BaseUrl = "https://rosa-env-d7grf78r5dbd37323.service.tcloudbase.com";
-        public const string AltUrl = "https://rosa-env-d7grf78r5dbd37323-1414200063.ap-shanghai.app.tcloudbase.com";
+        public const string BaseUrl = PublishSdkConfig.DefaultCloudBaseOrigin;
+        public const string AltUrl = PublishSdkConfig.FallbackCloudBaseOrigin;
         const string Prefix = "/" + GameKey + "-api";
 
         public const string LoginPath = Prefix + "/login";
@@ -132,10 +142,10 @@ namespace Liangshan
         public const string AvatarPath = Prefix + "/avatar";
         public const string GameClubSyncPath = Prefix + "/gameclub/sync";
 
-        /// <summary>经分「通用游戏管理」纯旁路客户端接口（schema_version = 1，fail-closed）。</summary>
-        public const string ManageConfigPath = "/game-analysis/api/client/v1/game-config";
+        /// <summary>经分「通用游戏管理」纯旁路客户端接口路径（统一由 com.gp.publish-sdk 的 PublishSdkConfig 维护单一真相源）。</summary>
+        public const string ManageConfigPath = PublishSdkConfig.ManageConfigPath;
         public const string ManageConfigUrl = BaseUrl + ManageConfigPath;
-        public const string ManageClaimCodePath = "/game-analysis/api/client/v1/identity/claim-code";
+        public const string ManageClaimCodePath = PublishSdkConfig.ManageClaimCodePath;
         public const string ManageClaimCodeUrl = BaseUrl + ManageClaimCodePath;
         public const int ManageTimeoutSec = 6;
 

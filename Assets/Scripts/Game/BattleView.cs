@@ -38,8 +38,8 @@ namespace Liangshan
         readonly HashSet<Shot> _liveShots = new HashSet<Shot>();
         public Transform Book, Leader, Drum;
         public SpriteRenderer BookLit, BookAura, ThroneAura;
-        int _coinsFlying;
-        float _hitSfxGap, _bowGap;
+        int _coinsFlying, _reactSayLane;
+        float _hitSfxGap, _bowGap, _reactFxGap;
 
         // 拖拽（v1.0.12：补充依次点击两位同名乡亲二合的无障碍兜底）
         int _dragFrom = -1;
@@ -96,6 +96,7 @@ namespace Liangshan
         };
 
         readonly GateDoor[] _doors = new GateDoor[2];
+        SpriteRenderer _affixGlow;
         public float GateOpen => _doors[0] == null ? 0f : Mathf.Max(_doors[0].Openness, _doors[1].Openness);
 
         void FitField()
@@ -110,6 +111,21 @@ namespace Liangshan
             float h = HeightFor(lay);
             float w = h * 1080f / 1920f;
             _bg.sprite = Art.Img(B.Stage.Bg);
+            // v1.5.0 第 11~20 章与无尽守卫专属天色氛围分级（零重画大图消除重复感）
+            var af = B.Stage.Affix;
+            _bg.color = af != null && !string.IsNullOrEmpty(af.TintHex) ? Pal.Hex(af.TintHex) : Color.white;
+            if (af != null && !string.IsNullOrEmpty(af.GlowHex))
+            {
+                if (_affixGlow == null)
+                    _affixGlow = WorldFx.Additive(WorldFx.Spr(_world, Art.SoftDot, Vector2.zero, 1f, -94, Color.clear, "affixGlow"));
+                _affixGlow.color = Pal.Hex(af.GlowHex).A(0.18f);
+                _affixGlow.transform.localPosition = new Vector2(0f, camTop - 2.4f);
+                _affixGlow.transform.localScale = new Vector3(w * 1.15f, h * 0.42f, 1f);
+            }
+            else if (_affixGlow != null)
+            {
+                _affixGlow.color = Color.clear;
+            }
             float cy = BgSeam + (lay.Seam - 0.5f) * h;
             _bg.transform.localPosition = new Vector2(0, cy);
             _bg.transform.localScale = Vector3.one * h;
@@ -410,7 +426,7 @@ namespace Liangshan
             TickRange();
             TickMark();
             foreach (var d in _doors) d?.Tick();
-            bool frozen = Paused || (Hud != null && Hud.Blocking);
+            bool frozen = Paused || Ads.IsBusy || (Hud != null && Hud.Blocking);
             bool running = B.Phase == Phase.Running && !frozen;
             if (!frozen && _awakenSlowT > 0f) _awakenSlowT = Mathf.Max(0f, _awakenSlowT - Time.unscaledDeltaTime);
             float guideMul = Hud != null ? Hud.GuideSlowMo : 1f;
@@ -444,6 +460,7 @@ namespace Liangshan
             HandleInput();
             if (_hitSfxGap > 0) _hitSfxGap -= Time.unscaledDeltaTime;
             if (_bowGap > 0) _bowGap -= Time.unscaledDeltaTime;
+            if (_reactFxGap > 0) _reactFxGap -= Time.unscaledDeltaTime;
             if (_wallFlash > 0)
             {
                 _wallFlash -= Time.deltaTime;
@@ -462,7 +479,7 @@ namespace Liangshan
         float SlowMo()
         {
             if (_slowT < 0f) return 1f;
-            if (!Paused && !Hud.Blocking) _slowT += Time.unscaledDeltaTime;
+            if (!Paused && !Ads.IsBusy && !Hud.Blocking) _slowT += Time.unscaledDeltaTime;
             if (_slowT < SlowHold) return SlowFloor;
             float k = (_slowT - SlowHold) / SlowBack;
             if (k >= 1f) { _slowT = -1f; return 1f; }
@@ -528,9 +545,9 @@ namespace Liangshan
                                 Hud?.ShowCutIn(e.Hero, Defs.Star4Title(e.Hero), "满 星 觉 醒 变 身");
                             }
                         }
-                        fx.Say(p + new Vector2(0, 0.95f), StarText(e.Value), WorldFx.Tx.Buff, c, 1.3f);
+                        fx.Say(p + new Vector2(0, 0.90f), StarText(e.Value), WorldFx.Tx.Buff, c, 1.25f);
                         var trait = StarTraits.At(Defs.Hero(e.Hero), e.Value);
-                        if (trait != null) fx.Say(p + new Vector2(0, 1.55f), $"解锁「{trait.Name}」", WorldFx.Tx.Skill, Pal.Hex("FFC63A"), 0.85f);
+                        if (trait != null) fx.Say(p + new Vector2(0, 2.25f), $"解锁「{trait.Name}」", WorldFx.Tx.Skill, Pal.Hex("FFC63A"), 0.80f);
                         Sfx.Play(Snd.Merge, 0.7f, 0.9f + e.Value * 0.06f);
                         LastMergeTime = Time.unscaledTime;
                         Hud?.OnTutorialMerge(e.Value);
@@ -764,6 +781,9 @@ namespace Liangshan
                             Pal.Hex("E85420"), "fx_fireball", true);
                         break;
                     }
+                    case Ev.ElementReact:
+                        OnElementReact(e, p);
+                        break;
                     case Ev.Sig:
                     {
                         var hd = Defs.Hero(e.Hero);
@@ -929,7 +949,7 @@ namespace Liangshan
                     var body = p + new Vector2(0, 0.48f);
                     var fly = body - Layout.LordOrigin.ToV();
                     fly = fly.sqrMagnitude < 1e-4f ? Vector2.up : fly.normalized;
-                    Color skinTint = e.Value == 1 ? Pal.Hex("6AD4FF") : e.Value == 2 ? Pal.Hex("FF6B3A") : e.Value == 3 ? Pal.Hex("C682FF") : WorldFx.QiIce;
+                    Color skinTint = e.Value == 1 ? Pal.Hex("6AD4FF") : e.Value == 2 ? Pal.Hex("FF6B3A") : e.Value == 3 ? Pal.Hex("C682FF") : e.Value == 4 ? Pal.Hex("F6B848") : WorldFx.QiIce;
                     fx.CrimsonCrescent(body, fly, e.Crit);
                     fx.SlashHitFlare(body, e.Crit);
                     fx.Ring(body, e.Crit ? 0.85f : 0.66f, skinTint.A(0.88f), 0.24f, 9622);
@@ -1347,6 +1367,56 @@ namespace Liangshan
             _hitSfxGap = gap;
         }
 
+        /// <summary>v1.4.0 Sprint D2：村口三系元素反应联招专属手绘 VFX、彩字播报与音效（四边安全钳制防出框遮 HUD）。</summary>
+        void OnElementReact(BattleEvent e, Vector2 p)
+        {
+            var fx = WorldFx.I;
+            if (fx == null) return;
+            var kind = (Defs.ElementReactKind)e.Slot;
+            bool allowText = _reactFxGap <= 0f;
+            if (allowText) _reactFxGap = Sfx.LowPerf ? 0.34f : 0.18f;
+            string dmgStr = e.Value > 0 ? $" +{Ui.Num(e.Value)}" : "";
+            float yOff = (_reactSayLane++ % 2 == 0) ? 0.76f : 1.48f;
+            var textPos = new Vector2(Mathf.Clamp(p.x, -2.15f, 2.15f), Mathf.Clamp(p.y + yOff, -2.5f, 3.8f));
+
+            switch (kind)
+            {
+                case Defs.ElementReactKind.FireWind:
+                    fx.Tornado(p, 2.0f, Pal.Hex("FF5818"), Pal.Hex("FFE26A"), 0.56f);
+                    fx.FirePool(p, 1.85f, Pal.Hex("FF4810"), Pal.Hex("FFE066"), 0.95f);
+                    fx.GroundWave(p, 2.05f, Pal.Hex("FF8C2A"), 0.42f, 159, 0.5f);
+                    if (allowText)
+                    {
+                        fx.Say(textPos, "火借风势" + dmgStr, WorldFx.Tx.Skill, Pal.Hex("FF8C2A"), 0.86f);
+                        Sfx.Play(Snd.Whirl, 0.70f, 1.12f);
+                    }
+                    break;
+                case Defs.ElementReactKind.FireThunder:
+                    fx.Strike(p, 4.8f, 9600, true);
+                    fx.Ring(p, 2.10f, Pal.Hex("D678FF"), 0.40f, 9560);
+                    fx.Flash(p, 2.35f, Pal.Hex("FFE46E"), 0.22f);
+                    if (!Sfx.LowPerf) fx.SparkStreaks(p, 9, 0.62f, 4.0f, Pal.Hex("F294FF"), 0.28f);
+                    fx.Shake(Sfx.LowPerf ? 0.04f : 0.08f, 0.16f);
+                    if (allowText)
+                    {
+                        fx.Say(textPos, "雷火轰鸣" + dmgStr, WorldFx.Tx.Skill, Pal.Hex("F294FF"), 0.90f);
+                        Sfx.Play(Snd.Thunder, 0.74f, 1.14f);
+                    }
+                    break;
+                case Defs.ElementReactKind.WaterThunder:
+                    fx.Ring(p, 1.85f, Pal.Hex("4AD8FF"), 0.36f, 9550);
+                    if (V2.Dist(e.Pos, e.From) > 0.15f)
+                        fx.ThunderChain(p, e.From.ToV(), Pal.Hex("38C8FF"), Pal.Hex("ECFFFF"), 0.24f, 0.34f);
+                    if (!Sfx.LowPerf) fx.SparkStreaks(p, 7, 0.52f, 3.6f, Pal.Hex("6BE6FF"), 0.26f);
+                    if (allowText)
+                    {
+                        fx.Say(textPos, "水雷感电" + dmgStr, WorldFx.Tx.Skill, Pal.Hex("6BE6FF"), 0.86f);
+                        Sfx.Play(Snd.ThunderCast, 0.68f, 1.16f);
+                    }
+                    break;
+            }
+        }
+
         void OnBossSkill(BattleEvent e, Vector2 p)
         {
             var fx = WorldFx.I;
@@ -1646,7 +1716,9 @@ namespace Liangshan
                 ? $"前排冰封！本局全村终伤 +{e.Value * 4}%（{e.Value}/5层）"
                 : e.Slot == 2
                     ? $"烈焰焚营！本局全村攻速 +{e.Value * 3}%（{e.Value}/5层）"
-                    : $"星宿破阵击退！本局全村终伤 +{e.Value * 5}%（{e.Value}/5层）";
+                    : e.Slot == 4
+                        ? $"星际村帅印破甲！本局全村终伤 +{e.Value * 6}% · 攻速 +{e.Value * 2.5f:0.#}%（{e.Value}/5层）"
+                        : $"星宿破阵击退！本局全村终伤 +{e.Value * 5}%（{e.Value}/5层）";
             Hud.Banner($"{d.Name} · {d.SkillName}", stackDesc, col, d.Portrait, true);
             fx.GroundWave(p, 6.2f, col, 0.72f, 159, 0.55f);
             fx.Ring(p, 8.4f, col, 0.75f);
@@ -2026,7 +2098,7 @@ namespace Liangshan
         void HandleInput()
         {
             if (Auto != null) return;
-            bool can = B.Phase == Phase.Running && !Paused && !Hud.Blocking;
+            bool can = B.Phase == Phase.Running && !Paused && !Ads.IsBusy && !Hud.Blocking;
             if (!can)
             {
                 if (_dragFrom >= 0) CancelDrag();

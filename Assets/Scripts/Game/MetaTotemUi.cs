@@ -346,6 +346,8 @@ namespace Liangshan
                 var lsd = Meta.LordSkins[lo.LordSkin];
                 affixes.Add(("村长法相", Pal.Hex("7C3A9E"), $"{lsd.Name} · {lsd.SkillName}：{lsd.SkillDesc}"));
             }
+            if (lo.GodForgeCount > 0 || S.Cleared >= 100)
+                affixes.Add(("星核神铸", Pal.Hex("C84818"), Meta.GodForgeResonanceSummary(lo.GodForgeCount)));
             if (lo.MechIds != null)
             {
                 for (int i = 0; i < lo.MechIds.Length; i++)

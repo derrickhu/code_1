@@ -111,9 +111,9 @@ namespace Liangshan.Tests
             Assert.IsTrue(bridgeSrc.Contains("MiniGame_ShowKeyboard"), "DouyinBridge missing native keyboard P/Invoke");
             Assert.IsTrue(bridgeSrc.Contains("MiniGame_SetClipboard"), "DouyinBridge missing native clipboard P/Invoke");
 
-            string manageSrc = File.ReadAllText(Path.Combine(ProjectRoot, "Assets", "Scripts", "Game", "GameManage.cs"));
-            Assert.IsTrue(manageSrc.Contains("if (DouyinBridge.IsDouyin) return \"douyin\";"),
-                "GameManage.DetectPlatform must report douyin on Douyin runtime");
+            string bridgePubSrc = File.ReadAllText(Path.Combine(ProjectRoot, "Assets", "Scripts", "Game", "PublishBridge.cs"));
+            Assert.IsTrue(bridgePubSrc.Contains("if (DouyinBridge.IsDouyin) return \"douyin\";"),
+                "PublishBridge.DetectPlatformName must report douyin on Douyin runtime");
         }
 
         [Test]

@@ -20,6 +20,7 @@ namespace Liangshan
         public const int BoardPower = 1;
         public const int BoardArena = 2;
         public const int BoardEscort = 3;
+        public const int BoardEndless = 4;
 
         public enum LikeResult
         {
@@ -41,6 +42,10 @@ namespace Liangshan
             public int escortStage;
             public int escortPorters;
             public int escortScore;
+            public string endlessWeek;
+            public int endlessWave;
+            public int endlessKills;
+            public int endlessScore;
             public int hero;
             public int lordLv;
             public int equipSum;
@@ -78,6 +83,9 @@ namespace Liangshan
             public int power;
             public int escortStage;
             public int escortPorters;
+            public string endlessWeek;
+            public int endlessWave;
+            public int endlessKills;
             public int hero;
             public int lordLv;
             public int equipSum;
@@ -124,6 +132,9 @@ namespace Liangshan
             public int Power;
             public int EscortStage;
             public int EscortPorters;
+            public string EndlessWeek;
+            public int EndlessWave;
+            public int EndlessKills;
             public HeroId Hero;
             public int LordLv;
             public int EquipSum;
@@ -159,7 +170,7 @@ namespace Liangshan
         }
 
         public static string BoardKey(int board) =>
-            board == BoardPower ? "power" : board == BoardEscort ? "escort" : "stage";
+            board == BoardPower ? "power" : board == BoardEscort ? "escort" : board == BoardEndless ? "endless" : "stage";
 
         public static int GetBoardTotal(int board) =>
             RemoteTotal.TryGetValue(BoardKey(board), out int t) ? t : 0;
@@ -235,12 +246,16 @@ namespace Liangshan
         {
             if (s == null) return "";
             var lu = Meta.Lineup(s);
-            var sb = new StringBuilder(128);
+            Meta.EnsureEndlessWeek(s, Profile.TodayCst);
+            var sb = new StringBuilder(160);
             sb.Append(s.Cleared).Append('|')
               .Append(Meta.TotalStars(s)).Append('|')
               .Append(power).Append('|')
               .Append(s.BestEscortStage).Append('|')
               .Append(s.BestEscortPorters).Append('|')
+              .Append(Meta.EndlessWeekKey(Profile.TodayCst)).Append('|')
+              .Append(s.EndlessBestWave).Append('|')
+              .Append(s.EndlessBestKills).Append('|')
               .Append(Meta.LordLevel(s, out _)).Append('|')
               .Append(MyName).Append('|')
               .Append((DouyinBridge.IsDouyin && !string.IsNullOrEmpty(_dyAvatar) ? _dyAvatar : WxProfile.Avatar));
@@ -292,6 +307,9 @@ namespace Liangshan
                 power = power,
                 escortStage = s.BestEscortPorters > 0 ? Mathf.Max(1, s.BestEscortStage) : 0,
                 escortPorters = Mathf.Max(0, s.BestEscortPorters),
+                endlessWeek = Meta.EndlessWeekKey(Profile.TodayCst),
+                endlessWave = Mathf.Max(0, s.EndlessBestWave),
+                endlessKills = Mathf.Max(0, s.EndlessBestKills),
                 hero = (int)Meta.StrongestHero(s),
                 lordLv = lordLv,
                 equipSum = eqSum,
@@ -411,6 +429,7 @@ namespace Liangshan
         public static Entry BuildMyEntry()
         {
             var s = Profile.S;
+            Meta.EnsureEndlessWeek(s, Profile.TodayCst);
             var lu = Meta.Lineup(s);
             int[] lvs = new int[lu.Length];
             for (int i = 0; i < lu.Length; i++) lvs[i] = Mathf.Max(1, s.HeroLv[(int)lu[i]]);
@@ -427,6 +446,9 @@ namespace Liangshan
                 Power = Meta.TeamPower(s),
                 EscortStage = s.BestEscortPorters > 0 ? Mathf.Max(1, s.BestEscortStage) : 0,
                 EscortPorters = Mathf.Max(0, s.BestEscortPorters),
+                EndlessWeek = Meta.EndlessWeekKey(Profile.TodayCst),
+                EndlessWave = Mathf.Max(0, s.EndlessBestWave),
+                EndlessKills = Mathf.Max(0, s.EndlessBestKills),
                 Hero = Meta.StrongestHero(s),
                 LordLv = Meta.LordLevel(s, out _),
                 EquipSum = eqSum,
@@ -487,6 +509,9 @@ namespace Liangshan
                     Power = Mathf.Max(0, c.power),
                     EscortStage = Mathf.Max(0, c.escortStage),
                     EscortPorters = Mathf.Max(0, c.escortPorters),
+                    EndlessWeek = c.endlessWeek ?? "",
+                    EndlessWave = Mathf.Max(0, c.endlessWave),
+                    EndlessKills = Mathf.Max(0, c.endlessKills),
                     Hero = hero,
                     LordLv = Mathf.Max(1, c.lordLv),
                     EquipSum = c.equipSum,
@@ -503,7 +528,9 @@ namespace Liangshan
             _myServerLikes = me.Likes;
             if (meServerIndex >= 0) me.TieOrder = meServerIndex;
 
-            bool meEligible = board != BoardEscort || me.EscortPorters > 0;
+            bool meEligible = board == BoardEscort ? me.EscortPorters > 0
+                : board == BoardEndless ? me.EndlessWave > 0
+                : true;
             // 编辑器预览时若云端已有真实玩家，不把编辑器测试存档插进全服榜面，只在底部栏展示本机进度
             bool insertMe = meEligible && (CanWriteProdRank || Profile.Volatile || Application.isBatchMode);
             if (insertMe) all.Add(me);
@@ -522,6 +549,16 @@ namespace Liangshan
                 {
                     int sa = a.EscortPorters > 0 ? Mathf.Max(1, a.EscortStage) * 1000 + a.EscortPorters : 0;
                     int sb = b.EscortPorters > 0 ? Mathf.Max(1, b.EscortStage) * 1000 + b.EscortPorters : 0;
+                    int cmp = sb.CompareTo(sa);
+                    return cmp != 0 ? cmp : a.TieOrder.CompareTo(b.TieOrder);
+                });
+            }
+            else if (board == BoardEndless)
+            {
+                all.Sort((a, b) =>
+                {
+                    long sa = a.EndlessWave > 0 ? (long)a.EndlessWave * 10000L + Mathf.Min(9999, a.EndlessKills) : 0L;
+                    long sb = b.EndlessWave > 0 ? (long)b.EndlessWave * 10000L + Mathf.Min(9999, b.EndlessKills) : 0L;
                     int cmp = sb.CompareTo(sa);
                     return cmp != 0 ? cmp : a.TieOrder.CompareTo(b.TieOrder);
                 });

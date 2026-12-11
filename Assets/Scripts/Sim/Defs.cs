@@ -86,7 +86,36 @@ namespace Liangshan.Sim
         public float Dps => Buff.HasValue ? 0 : Coef * Count * (Chan > 0 ? Chan / Tick : 1f) / System.Math.Max(Interval, Chan + 0.1f);
     }
 
-    public enum StageMode { Main, Daily, Escort, Coop }
+    public enum StageMode { Main, Daily, Escort, Coop, Endless }
+
+    /// <summary>v1.5.0「星际反攻篇」第 11~20 章天时词条与无尽守卫每周轮换主题：真正影响战斗策略、鼓励切换 6 套配装与三系元素联招。</summary>
+    public sealed class ChapterAffixDef
+    {
+        public string Name;
+        public string ShortTag;
+        public string Desc;
+        public string Hint;
+        public string TintHex;
+        public string GlowHex;
+        /// <summary>环境压迫参数：外星军移速倍率、物理额外减伤、首领/精英额外护甲、提前狂暴波数、额外先遣怪。</summary>
+        public float EnemySpeedMul = 1f;
+        public float EnemyPhysResistAdd;
+        public float EnemyHpMul = 1f;
+        public int ExtraScoutsPerWave;
+        public int EarlyRageShift;
+        /// <summary>策略破局红利：火借风势/雷火轰鸣/水雷感电/全元素反应伤害倍率、反应冷却倍率、暴伤/攻速/射手/炮手/开局能量币。</summary>
+        public float FireWindMul = 1f;
+        public float FireThunderMul = 1f;
+        public float WaterThunderMul = 1f;
+        public float AllReactMul = 1f;
+        public float ReactCdMul = 1f;
+        public float CritDmgAdd;
+        public float AllSpeedAdd;
+        public float ArcherDmgAdd;
+        public float BomberDmgAdd;
+        public int BonusStartCoins;
+        public bool StormShockPulse;
+    }
 
     /// <summary>一波的兵种配比：累计阈值，Base + Grow × 波次，From 波起出现。</summary>
     public struct TroopMix
@@ -114,7 +143,20 @@ namespace Liangshan.Sim
         public float BuffPct;
         public float WallHp = 6000;
         public int StartCoins = 100;
+        /// <summary>v1.4.0 Sprint D3：极速波次跃迁起始波（默认 1；跃迁态为 3，开局直入第 3 波高潮）。</summary>
+        public int StartWaveNo = 1;
         public StageMode Mode = StageMode.Main;
+        /// <summary>v1.5.0「星际反攻篇」：第 11~20 章天时词条或无尽守卫本周主题词条（1~10 章为 null，零影响前 100 关）。</summary>
+        public ChapterAffixDef Affix;
+        /// <summary>无尽守卫所属周序号（仅 StageMode.Endless 使用）。</summary>
+        public int EndlessWeek;
+
+        public LevelDef WithStartWave(int startWave)
+        {
+            var copy = (LevelDef)MemberwiseClone();
+            copy.StartWaveNo = System.Math.Max(1, System.Math.Min(System.Math.Max(1, Waves - 1), startWave));
+            return copy;
+        }
         public string Title => Mode == StageMode.Main ? $"第{No}关 · {Name}" : Name;
         public string BossName => Defs.Enemy(BossKind).Name;
         public bool IsChapterBoss => Index == 5 || Index == 10;
@@ -1884,6 +1926,85 @@ namespace Liangshan.Sim
             return a;
         }
 
+        /// <summary>v1.5.0「星际反攻篇」第 11~20 章专属天时词条与氛围色（1~10 章返回 null）。必须声明在 Levels 之前供 BuildLevels 静态初始化读取。</summary>
+        public static readonly ChapterAffixDef[] Post100Affixes =
+        {
+            new ChapterAffixDef {
+                Name = "潮汐奔涌", ShortTag = "水雷+65%", TintHex = "D4F0F6", GlowHex = "2EBCE8",
+                Desc = "外星军移速 +15%，水雷感电反应伤害 +65%",
+                Hint = "推荐配装：阮老七/单消防 + 孙电工打水雷感电",
+                EnemySpeedMul = 1.15f, WaterThunderMul = 1.65f,
+            },
+            new ChapterAffixDef {
+                Name = "山谷狂风", ShortTag = "火风+65%", TintHex = "F6E4CE", GlowHex = "F09A3E",
+                Desc = "飞碟与首领冲阵加速 +10%，火借风势反应伤害 +65%",
+                Hint = "推荐配装：秦厂长/魏油匠 + 樊飞手/朱棋王打火借风势清屏",
+                EnemySpeedMul = 1.10f, FireWindMul = 1.65f,
+            },
+            new ChapterAffixDef {
+                Name = "重甲铁阵", ShortTag = "雷火+65%", TintHex = "D8E4F4", GlowHex = "7CA4E8",
+                Desc = "外星军物理减伤 +12%，雷火轰鸣与灼烧破甲 +65%",
+                Hint = "推荐配装：炮手/火系 + 孙电工破重甲铁阵",
+                EnemyPhysResistAdd = 0.12f, FireThunderMul = 1.65f,
+            },
+            new ChapterAffixDef {
+                Name = "灯会烽火", ShortTag = "暴伤+35%", TintHex = "F8D8C8", GlowHex = "FF6A2E",
+                Desc = "每波追加 2 名快攻先遣；开局能量币 +50，全村暴伤 +35%",
+                Hint = "推荐配装：高暴击输出阵快节奏压制先遣奇兵",
+                ExtraScoutsPerWave = 2, BonusStartCoins = 50, CritDmgAdd = 0.35f,
+            },
+            new ChapterAffixDef {
+                Name = "热脉回响", ShortTag = "反应冷却-40%", TintHex = "E4D8F8", GlowHex = "9E62FF",
+                Desc = "地热能量涌动：外星军血量 +20%；三系元素反应冷却 -40% 且增伤 +25%",
+                Hint = "推荐配装：双元素混搭高频连爆水火风雷联招",
+                EnemyHpMul = 1.20f, ReactCdMul = 0.60f, AllReactMul = 1.25f,
+            },
+            new ChapterAffixDef {
+                Name = "云海狂风", ShortTag = "射手+35%", TintHex = "F4E2B8", GlowHex = "E0A638",
+                Desc = "云海山风弥漫，外星军移速 +12%；射手伤害 +35% 且火借风势 +50%",
+                Hint = "推荐配装：华木匠/小燕子/张雀神穿透狙杀配火风扩散",
+                EnemySpeedMul = 1.12f, ArcherDmgAdd = 0.35f, FireWindMul = 1.50f,
+            },
+            new ChapterAffixDef {
+                Name = "光伏炮火", ShortTag = "炮手+35%", TintHex = "F4D6C2", GlowHex = "E85D2A",
+                Desc = "戈壁重炮压境，外星军血量 +12%；炮手伤害 +35% 且雷火轰鸣 +60%",
+                Hint = "推荐配装：凌焊神/秦厂长/魏油匠重火力轰炸配雷火",
+                EnemyHpMul = 1.12f, BomberDmgAdd = 0.35f, FireThunderMul = 1.60f,
+            },
+            new ChapterAffixDef {
+                Name = "水乡雷暴", ShortTag = "天雷感电+75%", TintHex = "CBE4F6", GlowHex = "46B6FF",
+                Desc = "外星军血量 +15%；每 12 秒天降雷雾令全场感电，水雷感电伤害 +75%",
+                Hint = "推荐配装：水寒控场 + 孙电工连锁引爆全场雷暴",
+                EnemyHpMul = 1.15f, StormShockPulse = true, WaterThunderMul = 1.75f,
+            },
+            new ChapterAffixDef {
+                Name = "轨道试锋", ShortTag = "全村攻速+25%", TintHex = "F6EAC8", GlowHex = "F2C244",
+                Desc = "精英外星兵物抗 +10%，全村攻速 +25% 助力 4★ 觉醒连斩",
+                Hint = "推荐配装：主力 4★ 传说乡亲与高攻速连击阵",
+                EnemyPhysResistAdd = 0.10f, AllSpeedAdd = 0.25f,
+            },
+            new ChapterAffixDef {
+                Name = "银河终章", ShortTag = "全反应+60%", TintHex = "E2D6FA", GlowHex = "B068FF",
+                Desc = "终局决战外星军移速 +8%；三系元素反应伤害 +60% 且冷却 -30%",
+                Hint = "推荐配装：全员满配神铸 + 双系以上元素反应冲刺 200 关",
+                EnemySpeedMul = 1.08f, AllReactMul = 1.60f, ReactCdMul = 0.70f,
+            },
+        };
+
+        public static ChapterAffixDef ChapterAffixOf(int chapter)
+        {
+            int idx = chapter - 11;
+            return idx >= 0 && idx < Post100Affixes.Length ? Post100Affixes[idx] : null;
+        }
+
+        /// <summary>无尽守卫每周轮换的 6 套试炼主题词条。</summary>
+        public static ChapterAffixDef EndlessAffixOf(int weekNo)
+        {
+            int[] pick = { 0, 2, 4, 5, 7, 9 };
+            int idx = pick[((weekNo % pick.Length) + pick.Length) % pick.Length];
+            return Post100Affixes[idx];
+        }
+
         public static LevelDef[] Levels { get; private set; } = BuildLevels();
         public static int LevelCount => Levels.Length;
         public static LevelDef Level(int no) => Levels[System.Math.Max(1, System.Math.Min(no, Levels.Length)) - 1];
@@ -1959,6 +2080,13 @@ namespace Liangshan.Sim
                         d.BuffRole = StageCounterRole(n, c);
                         d.BuffPct = chBoss ? ws.StageBuffBoss : ws.StageBuffNormal;
                     }
+                    if (c >= 10)
+                    {
+                        var af = ChapterAffixOf(c + 1);
+                        d.Affix = af;
+                        if (af != null && af.BonusStartCoins > 0) d.StartCoins += af.BonusStartCoins;
+                        if (af != null && af.EarlyRageShift > 0) d.RageWave = System.Math.Max(5, d.RageWave - af.EarlyRageShift);
+                    }
                     list.Add(d);
                 }
             }
@@ -2008,19 +2136,27 @@ namespace Liangshan.Sim
             };
         }
 
-        /// <summary>v1.2.0 Sprint B2：前 8 位高频主 C 专属 4 星满星觉醒大形态贴图名（无则返回 null）。</summary>
+        /// <summary>v1.4.0 Sprint D1：全 10 位传说乡亲 + 6 位人气史诗共 16 位专属 4 星满星觉醒大形态贴图名（无则返回 null）。</summary>
         public static string Star4Art(HeroId h)
         {
             switch (h)
             {
-                case HeroId.HuaRong:   return "hero_huarong_s4";
-                case HeroId.WuSong:    return "hero_wusong_s4";
-                case HeroId.LinChong:  return "hero_linchong_s4";
-                case HeroId.GuanSheng: return "hero_guansheng_s4";
-                case HeroId.LingZhen:  return "hero_lingzhen_s4";
-                case HeroId.GongSun:   return "hero_gongsun_s4";
-                case HeroId.LuZhiShen: return "hero_luzhishen_s4";
-                case HeroId.YanQing:   return "hero_yanqing_s4";
+                case HeroId.HuaRong:    return "hero_huarong_s4";
+                case HeroId.WuSong:     return "hero_wusong_s4";
+                case HeroId.LinChong:   return "hero_linchong_s4";
+                case HeroId.GuanSheng:  return "hero_guansheng_s4";
+                case HeroId.LingZhen:   return "hero_lingzhen_s4";
+                case HeroId.GongSun:    return "hero_gongsun_s4";
+                case HeroId.LuZhiShen:  return "hero_luzhishen_s4";
+                case HeroId.YanQing:    return "hero_yanqing_s4";
+                case HeroId.LuJunyi:    return "hero_lujunyi_s4";
+                case HeroId.QinMing:    return "hero_qinming_s4";
+                case HeroId.FanRui:     return "hero_fanrui_s4";
+                case HeroId.HuSanniang: return "hero_husanniang_s4";
+                case HeroId.AnDaoquan:  return "hero_andaoquan_s4";
+                case HeroId.DaiZong:    return "hero_daizong_s4";
+                case HeroId.LiKui:      return "hero_likui_s4";
+                case HeroId.WuYong:     return "hero_wuyong_s4";
                 default: return null;
             }
         }
@@ -2031,16 +2167,113 @@ namespace Liangshan.Sim
         {
             switch (h)
             {
-                case HeroId.HuaRong:   return "神准射钉 · 满星觉醒";
-                case HeroId.WuSong:    return "铁拳拳王 · 满星觉醒";
-                case HeroId.LinChong:  return "防暴战神 · 满星觉醒";
-                case HeroId.GuanSheng: return "村口刀圣 · 满星觉醒";
-                case HeroId.LingZhen:  return "轰天礼炮 · 满星觉醒";
-                case HeroId.GongSun:   return "高压雷神 · 满星觉醒";
-                case HeroId.LuZhiShen: return "万吨锤王 · 满星觉醒";
-                case HeroId.YanQing:   return "连发钉王 · 满星觉醒";
+                case HeroId.HuaRong:    return "神准射钉 · 满星觉醒";
+                case HeroId.WuSong:     return "铁拳拳王 · 满星觉醒";
+                case HeroId.LinChong:   return "防暴战神 · 满星觉醒";
+                case HeroId.GuanSheng:  return "村口刀圣 · 满星觉醒";
+                case HeroId.LingZhen:   return "轰天礼炮 · 满星觉醒";
+                case HeroId.GongSun:    return "高压雷神 · 满星觉醒";
+                case HeroId.LuZhiShen:  return "万吨锤王 · 满星觉醒";
+                case HeroId.YanQing:    return "连发钉王 · 满星觉醒";
+                case HeroId.LuJunyi:    return "醒狮武王 · 满星觉醒";
+                case HeroId.QinMing:    return "烈焰花炮 · 满星觉醒";
+                case HeroId.FanRui:     return "飓风飞神 · 满星觉醒";
+                case HeroId.HuSanniang: return "绯凰飒姐 · 满星觉醒";
+                case HeroId.AnDaoquan:  return "济世神医 · 满星觉醒";
+                case HeroId.DaiZong:    return "神行舞王 · 满星觉醒";
+                case HeroId.LiKui:      return "狂锯战神 · 满星觉醒";
+                case HeroId.WuYong:     return "智星军师 · 满星觉醒";
                 default: return "村口满星觉醒";
             }
+        }
+
+        /// <summary>v1.4.0 Sprint D2：村口三系元素反应联招（火借风势 / 雷火轰鸣 / 水雷感电）。</summary>
+        public enum ElementReactKind { None = 0, FireWind = 1, FireThunder = 2, WaterThunder = 3 }
+
+        public sealed class ElementReactDef
+        {
+            public ElementReactKind Kind;
+            public string Name, Tag, Formula, Desc, ColorHex;
+        }
+
+        public static readonly ElementReactDef[] ElementReactions =
+        {
+            new ElementReactDef
+            {
+                Kind = ElementReactKind.FireWind,
+                Name = "火借风势",
+                Tag = "火 + 风",
+                Formula = "火系灼烧 × 风系命中",
+                Desc = "卷起烈焰旋风 +22% 范围伤并扩散灼烧至周边外星军",
+                ColorHex = "FF7A28",
+            },
+            new ElementReactDef
+            {
+                Kind = ElementReactKind.FireThunder,
+                Name = "雷火轰鸣",
+                Tag = "火 + 电",
+                Formula = "火系灼烧 × 电系轰击",
+                Desc = "引爆高压超载 +27% 范围爆裂并震晕小怪 0.2 秒",
+                ColorHex = "C864FF",
+            },
+            new ElementReactDef
+            {
+                Kind = ElementReactKind.WaterThunder,
+                Name = "水雷感电",
+                Tag = "水寒 + 电",
+                Formula = "水寒减速 × 电系电弧",
+                Desc = "激发 2 链跃动电弧 +20% 雷伤并附加 3 秒 10% 易伤",
+                ColorHex = "2EB8FF",
+            },
+        };
+
+        public static bool HeroHasFire(HeroId h)
+        {
+            var d = Hero(h);
+            return d.Kind != Sim.Role.Support && d.Element == "火系";
+        }
+
+        public static bool HeroHasWind(HeroId h)
+        {
+            var d = Hero(h);
+            return d.Kind != Sim.Role.Support && (d.Element == "风系" || d.Shot == ShotKind.Wind);
+        }
+
+        public static bool HeroHasThunder(HeroId h)
+        {
+            var d = Hero(h);
+            return d.Kind != Sim.Role.Support && (d.Element == "雷系" || d.Element == "电系" || d.Shot == ShotKind.Lightning);
+        }
+
+        public static bool HeroHasWaterFrost(HeroId h)
+        {
+            var d = Hero(h);
+            return d.Kind != Sim.Role.Support && (d.Element == "水系" || d.Shot == ShotKind.Frost || d.Slow > 0f || h == HeroId.RuanXiaoqi);
+        }
+
+        public static List<ElementReactDef> ActiveElementReactions(HeroId[] lineup)
+        {
+            var list = new List<ElementReactDef>();
+            if (lineup == null || lineup.Length == 0) return list;
+            bool fire = false, wind = false, thunder = false, water = false;
+            for (int i = 0; i < lineup.Length; i++)
+            {
+                var h = lineup[i];
+                if (HeroHasFire(h)) fire = true;
+                if (HeroHasWind(h)) wind = true;
+                if (HeroHasThunder(h)) thunder = true;
+                if (HeroHasWaterFrost(h)) water = true;
+            }
+            if (fire && wind) list.Add(ElementReactions[0]);
+            if (fire && thunder) list.Add(ElementReactions[1]);
+            if (water && thunder) list.Add(ElementReactions[2]);
+            return list;
+        }
+
+        public static ElementReactDef ElementReactionOf(ElementReactKind kind)
+        {
+            int idx = (int)kind - 1;
+            return idx >= 0 && idx < ElementReactions.Length ? ElementReactions[idx] : null;
         }
 
         /// <summary>v1.2.0 Sprint B1：邻村驰援异步合作本（6 波高密精英 + 借兄台两位 2★ 王牌直守右翼）。</summary>
@@ -2072,19 +2305,66 @@ namespace Liangshan.Sim
             };
         }
 
-        /// <summary>每波的兵（不含精英、首领、生辰纲），按独立权重逐步混入，第1波纯基础步卒。</summary>
+        /// <summary>
+        /// v1.5.0「村口无尽守卫」全球统一难度无尽关卡（按周轮换主题与背景，保证周榜绝对公平）：
+        /// 第 1 波从约第 18 关起步，每波平滑递增血量、逢 5 波出精英+补给箱、逢 10 波降大首领！
+        /// </summary>
+        public static LevelDef EndlessStage(int weekNo)
+        {
+            var baseLv = Level(18);
+            var ws = Balance.Current.WaveStage;
+            var eco = Balance.Current.Economy;
+            var af = EndlessAffixOf(weekNo);
+            string[] bgs = { "battle_bg", "battle_bg_ch2", "battle_bg_ch3", "battle_bg_ch4", "battle_bg_ch5" };
+            int bgIdx = ((weekNo % bgs.Length) + bgs.Length) % bgs.Length;
+            var role = BuffCycle[((weekNo % BuffCycle.Length) + BuffCycle.Length) % BuffCycle.Length];
+            return new LevelDef
+            {
+                No = 18,
+                Chapter = 11 + (((weekNo % 10) + 10) % 10),
+                Index = 10,
+                Name = $"无尽守卫 · {af.Name}",
+                Bg = bgs[bgIdx],
+                Intro = $"本周天时「{af.Name}」：{af.Desc} · 守波冲刺全服周榜！",
+                Waves = 999,
+                BossWave = 10,
+                RageWave = 15,
+                EliteWaves = new[] { 5, 10 },
+                EliteKinds = new[] { EnemyKind.IronPagoda, EnemyKind.FireCart, EnemyKind.WaterChief, EnemyKind.HighPriest, EnemyKind.GiantBrute },
+                Troops = StageTroops(105 + (((weekNo % 10) + 10) % 10) * 10),
+                BossKind = BossOrder[((weekNo % BossOrder.Length) + BossOrder.Length) % BossOrder.Length],
+                BossMul = 0.72f,
+                HpMul = baseLv.HpMul * 0.92f,
+                AtkMul = baseLv.AtkMul * 0.92f,
+                CountMul = 1.12f,
+                WallHp = ws.WallBaseHp * 1.15f,
+                StartCoins = eco.StartCoins + 60 + af.BonusStartCoins,
+                BuffRole = role,
+                BuffPct = 0.30f,
+                Mode = StageMode.Endless,
+                Affix = af,
+                EndlessWeek = weekNo,
+            };
+        }
+
+        /// <summary>每波的兵（不含精英、首领、搬运工），按独立权重逐步混入，第1波纯基础步卒。</summary>
         public static List<EnemyKind> WaveTroops(LevelDef st, int wave, Rng rng)
         {
             var list = new List<EnemyKind>();
-            int total = System.Math.Max(1, (int)System.Math.Round(WaveCount(wave) * st.CountMul));
+            int cappedWave = st.Mode == StageMode.Endless ? System.Math.Min(12, wave) : wave;
+            int total = System.Math.Max(1, (int)System.Math.Round(WaveCount(cappedWave) * st.CountMul));
+            if (st.Mode == StageMode.Endless && wave > 10)
+                total = System.Math.Min(30, total + (wave - 10) / 3);
+            if (st.Affix != null && st.Affix.ExtraScoutsPerWave > 0 && wave >= 2)
+                for (int k = 0; k < st.Affix.ExtraScoutsPerWave; k++) list.Add(EnemyKind.Scout);
             for (int i = 0; i < total; i++)
             {
                 float r = rng.F(), acc = 0f;
                 EnemyKind k = EnemyKind.Soldier;
                 foreach (var m in st.Troops)
                 {
-                    if (wave < m.From) continue;
-                    acc += m.Base + (wave - m.From) * m.Grow;
+                    if (cappedWave < m.From) continue;
+                    acc += m.Base + (cappedWave - m.From) * m.Grow;
                     if (r < acc) { k = m.Kind; break; }
                 }
                 list.Add(k);

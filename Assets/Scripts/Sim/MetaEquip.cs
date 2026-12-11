@@ -47,7 +47,7 @@ namespace Liangshan.Sim
     public static partial class Meta
     {
         public const int EquipBagCap = 120;
-        public const int EquipPresetCount = 3;
+        public const int EquipPresetCount = 6;
         public const int EquipMaxTier = 20;
         public const int EquipMaxQuality = 5;
 
@@ -298,20 +298,30 @@ namespace Liangshan.Sim
                     e.AffixRank = Fit(e.AffixRank, need);
                 }
             }
-            // 3 套配装预设（装备 + 图腾）
+            // 6 套配装预设（装备 + 图腾）：无损扩容保留老存档 3 套预设，并对历史 24 槽异构长度做整除对齐防错位
             s.EquipPreset = Math.Max(0, Math.Min(EquipPresetCount - 1, s.EquipPreset));
             if (s.EquipPresetGear == null || s.EquipPresetGear.Length != EquipPresetCount * Equips.Length)
             {
+                var oldGear = s.EquipPresetGear;
+                int oldP = oldGear != null && oldGear.Length % Equips.Length == 0 ? oldGear.Length / Equips.Length : 0;
                 s.EquipPresetGear = new int[EquipPresetCount * Equips.Length];
                 for (int p = 0; p < EquipPresetCount; p++)
-                    Array.Copy(s.EquipEquipped, 0, s.EquipPresetGear, p * Equips.Length, Equips.Length);
+                {
+                    if (p < oldP) Array.Copy(oldGear, p * Equips.Length, s.EquipPresetGear, p * Equips.Length, Equips.Length);
+                    else Array.Copy(s.EquipEquipped, 0, s.EquipPresetGear, p * Equips.Length, Equips.Length);
+                }
             }
             if (s.EquipPresetTotem == null || s.EquipPresetTotem.Length != EquipPresetCount * TotemTotalSockets)
             {
+                var oldTotem = s.EquipPresetTotem;
+                int oldP = oldTotem != null && oldTotem.Length % TotemTotalSockets == 0 ? oldTotem.Length / TotemTotalSockets : 0;
                 s.EquipPresetTotem = new int[EquipPresetCount * TotemTotalSockets];
-                if (s.TotemEquipped != null && s.TotemEquipped.Length == TotemTotalSockets)
-                    for (int p = 0; p < EquipPresetCount; p++)
+                for (int p = 0; p < EquipPresetCount; p++)
+                {
+                    if (p < oldP) Array.Copy(oldTotem, p * TotemTotalSockets, s.EquipPresetTotem, p * TotemTotalSockets, TotemTotalSockets);
+                    else if (s.TotemEquipped != null && s.TotemEquipped.Length == TotemTotalSockets)
                         Array.Copy(s.TotemEquipped, 0, s.EquipPresetTotem, p * TotemTotalSockets, TotemTotalSockets);
+                }
             }
             SaveCurrentEquipPreset(s);
             SyncLegacyEquipQ(s);
@@ -933,6 +943,12 @@ namespace Liangshan.Sim
                 lo.StartCoins += 60;
                 lo.WallShieldPct = Math.Min(0.45f, lo.WallShieldPct + 0.15f);
             }
+            // v1.5.0「星核神铸」共鸣光环（穿戴 T11+ 神兵 2/4/6 件自动激活，给 101~200 关掉装带来实质质变！）
+            int godCnt = GodForgeEquippedCount(s, gearTrial ? 1 : 0);
+            lo.GodForgeCount = godCnt;
+            if (godCnt >= 2) lo.ReactionDmgMul += 0.20f;
+            if (godCnt >= 4) { lo.Atk *= 1.12f; lo.StartCoins += 40; }
+            if (godCnt >= 6) { lo.DmgMul += 0.18f; lo.Star4WallHealPct += 0.05f; }
         }
     }
 }

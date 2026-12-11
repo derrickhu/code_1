@@ -46,5 +46,49 @@ namespace Liangshan.EditorTools
             if (Application.isBatchMode)
                 EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }
+
+        /// <summary>命令行：-executeMethod Liangshan.EditorTools.ProjectSetup.BuildMacAudit -audit-build-out <app></summary>
+        public static void BuildMacAudit()
+        {
+            int exitCode = 1;
+            try
+            {
+                EnsureScene();
+                PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+                PlayerSettings.defaultScreenWidth = 720;
+                PlayerSettings.defaultScreenHeight = 1280;
+                PlayerSettings.resizableWindow = true;
+                PlayerSettings.runInBackground = true;
+                if (Application.isBatchMode)
+                    PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, ScriptingImplementation.Mono2x);
+                ArtPacks.Build(BuildTarget.StandaloneOSX);
+
+                string outPath = "Builds/StudioAudit.app";
+                string[] args = System.Environment.GetCommandLineArgs();
+                for (int i = 0; i < args.Length - 1; i++)
+                    if (args[i] == "-audit-build-out") outPath = args[i + 1];
+                string dir = Path.GetDirectoryName(outPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+                var opts = new BuildPlayerOptions
+                {
+                    scenes = new[] { ScenePath },
+                    locationPathName = outPath,
+                    target = BuildTarget.StandaloneOSX,
+                    targetGroup = BuildTargetGroup.Standalone,
+                    options = BuildOptions.None,
+                    extraScriptingDefines = new[] { "STUDIO_TEST_HARNESS" },
+                };
+                var report = BuildPipeline.BuildPlayer(opts);
+                Debug.Log($"[StudioAuditBuild] 结果 {report.summary.result}，耗时 {report.summary.totalTime.TotalSeconds:0.0}s，errors={report.summary.totalErrors}");
+                exitCode = report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[StudioAuditBuild] 异常: " + ex);
+                exitCode = 1;
+            }
+            if (Application.isBatchMode) EditorApplication.Exit(exitCode);
+        }
     }
 }

@@ -24,6 +24,7 @@ namespace Liangshan
         HomeScreen _home;
         Vector2Int _screen;
         string _shots;
+        bool _auditMode;
         /// <summary>只截局外界面（调界面布局时用，几十秒跑完）。</summary>
         bool _metaOnly;
         int _autoSkill = -1;
@@ -43,6 +44,7 @@ namespace Liangshan
             Input.multiTouchEnabled = false;
             DouyinBridge.Init();
             ParseArgs();
+            PublishBridge.Init();
             var camGo = new GameObject("Camera");
             camGo.transform.SetParent(transform, false);
             _cam = camGo.AddComponent<Camera>();
@@ -73,6 +75,7 @@ namespace Liangshan
             ArtPack.Ensure(HomeArt());
             Sfx.SyncFromSave(Profile.S);
             if (_shots != null) StartCoroutine(SelfCheck());
+            else if (_auditMode) ShowHome();
             else if (Application.isBatchMode) ShowHome();
             else
             {
@@ -146,13 +149,14 @@ namespace Liangshan
             for (int i = 0; i < args.Length - 1; i++)
             {
                 if (args[i] == "-shots") _shots = args[i + 1];
+                if (args[i] == "-studio-audit") _auditMode = true;
                 if (args[i] == "-safe-top" && float.TryParse(args[i + 1], out float st)) Ui.FakeSafeTopPx = st;
                 if (args[i] == "-safe-bottom" && float.TryParse(args[i + 1], out float sb)) Ui.FakeSafeBottomPx = sb;
             }
             _metaOnly = Array.IndexOf(args, "-quickmeta") >= 0;
-            if (_shots != null)
+            if (_shots != null || _auditMode)
             {
-                Directory.CreateDirectory(_shots);
+                if (_shots != null) Directory.CreateDirectory(_shots);
                 PlayerPrefs.DeleteAll();
                 Profile.Volatile = true;
                 Ads.Fast = true;
@@ -217,6 +221,14 @@ namespace Liangshan
         }
 
         public HomeScreen Home => _home;
+        public BattleView CurrentBattle => _battle;
+
+        public void RefreshViewport()
+        {
+            FitCamera();
+            Ui.Fit();
+            if (_home) ShowHome(_home.Tab);
+        }
 
         /// <summary>首通解锁的新乡亲：回到主页后全屏揭晓一次。</summary>
         HeroId? _pendingReveal;
@@ -241,7 +253,7 @@ namespace Liangshan
                     if (home && home == _home && home.Layer != null) MetaFx.HeroReveal(home.Layer, h);
                 });
             }
-            else if (!_loginWelcomeShown && _shots == null && !Application.isBatchMode && _autoSkill < 0
+            else if (!_loginWelcomeShown && _shots == null && !_auditMode && !Application.isBatchMode && _autoSkill < 0
                 && (!Meta.InCoreGuide(Profile.S) || (Meta.DayNo(Profile.S, Profile.Today) >= 2 && (Profile.S.Cleared >= 1 || Profile.S.Battles >= 1)))
                 && tab == HomeScreen.TabBattle && Meta.ShouldShowLoginGiftPopup(Profile.S, Profile.Today))
             {
@@ -253,7 +265,7 @@ namespace Liangshan
                         MetaUi.LoginWelcome(home.Layer);
                 });
             }
-            else if (!_loginPatrolShown && _shots == null && !Application.isBatchMode && _autoSkill < 0
+            else if (!_loginPatrolShown && _shots == null && !_auditMode && !Application.isBatchMode && _autoSkill < 0
                 && !Meta.InCoreGuide(Profile.S)
                 && tab == HomeScreen.TabBattle && Meta.ShouldShowLoginPatrol(Profile.S, Profile.Now))
             {
@@ -265,7 +277,7 @@ namespace Liangshan
                         MetaUi.Idle(home.Layer);
                 });
             }
-            else if (_shots == null && !Application.isBatchMode && _autoSkill < 0
+            else if (_shots == null && !_auditMode && !Application.isBatchMode && _autoSkill < 0
                 && !Meta.InCoreGuide(Profile.S)
                 && tab == HomeScreen.TabBattle && Meta.ShouldShowTomorrowPreview(Profile.S, Profile.Today))
             {
@@ -313,7 +325,9 @@ namespace Liangshan
             if (st.BossWave > 0) Add(st.BossKind);
             foreach (var k in st.EliteKinds) Add(k);
             foreach (var t in st.Troops) Add(t.Kind);
-            if (st.PorterWaves.Length > 0) Add(EnemyKind.Porter);
+            if (st.PorterWaves.Length > 0 || st.Mode == StageMode.Endless) Add(EnemyKind.Porter);
+            if (st.Mode == StageMode.Endless)
+                foreach (var bk in Defs.BossOrder) Add(bk);
             return list;
         }
 
@@ -342,11 +356,15 @@ namespace Liangshan
             go();
         }
 
-        public void StartLevel(int no, bool bonus2Star = false, bool gearTrial = false)
+        public void StartLevel(int no, bool bonus2Star = false, bool gearTrial = false, bool waveLeap = false)
         {
             _bonus2Star = bonus2Star;
             _gearTrial = gearTrial;
-            if (!Play(Defs.Level(Mathf.Min(no, Profile.S.Cleared + 1)))) { _bonus2Star = false; _gearTrial = false; }
+            int targetNo = Mathf.Min(no, Profile.S.Cleared + 1);
+            var st = Defs.Level(targetNo);
+            if (waveLeap && Meta.CanWaveLeapMain(Profile.S, targetNo))
+                st = st.WithStartWave(Meta.WaveLeapTarget);
+            if (!Play(st)) { _bonus2Star = false; _gearTrial = false; }
         }
 
         bool _bonus2Star;
@@ -360,10 +378,19 @@ namespace Liangshan
 
         public void StartEscort() => Play(Defs.EscortStage(Profile.S.Cleared));
 
-        public void StartCoop(CoopAllySnapshot ally)
+        public void StartCoop(CoopAllySnapshot ally, bool waveLeap = false)
         {
             _coopAlly = ally;
-            if (!Play(Defs.CoopStage(Profile.S.Cleared, ally?.Name ?? "邻村老乡"))) _coopAlly = null;
+            var st = Defs.CoopStage(Profile.S.Cleared, ally?.Name ?? "邻村老乡");
+            if (waveLeap && Meta.CanWaveLeapCoop(Profile.S))
+                st = st.WithStartWave(Meta.WaveLeapTarget);
+            if (!Play(st)) _coopAlly = null;
+        }
+
+        public void StartEndless()
+        {
+            Meta.EnsureEndlessWeek(Profile.S, Profile.TodayCst);
+            Play(Defs.EndlessStage(Meta.EndlessWeekOf(Profile.TodayCst)));
         }
 
         /// <summary>守村检查体力和次数：主线耗体力，训练场演武、外星补给与邻村驰援免体力。</summary>
@@ -375,6 +402,11 @@ namespace Liangshan
             int maxEscort = Meta.EscortTriesMax + s.AdEscortTries;
             if (st.Mode == StageMode.Daily && s.DailyTries >= maxDaily && !auto) { Ui.Toast("今日挑战次数已用完", 200); return false; }
             if (st.Mode == StageMode.Coop && Meta.CoopTriesLeft(s) <= 0 && !auto) { Ui.Toast("今日邻村驰援次数已用完", 200); return false; }
+            if (st.Mode == StageMode.Endless)
+            {
+                Meta.EnsureEndlessWeek(s, Profile.TodayCst);
+                if (Meta.EndlessTriesLeft(s) <= 0 && !auto) { Ui.Toast("今日无尽守卫次数已用完", 200); return false; }
+            }
             if (st.Mode != StageMode.Coop) _coopAlly = null;
             bool freeFirstGuide = st.Mode == StageMode.Main && st.No == 1 && s.Cleared == 0 && s.Battles == 0 && s.GuideStage == Meta.GuideNone;
             bool needStamina = st.Mode == StageMode.Main && !freeFirstGuide;
@@ -413,6 +445,10 @@ namespace Liangshan
             {
                 if (!auto) s.CoopTries++;
             }
+            if (st.Mode == StageMode.Endless)
+            {
+                if (!auto) s.EndlessTries++;
+            }
             if (st.Mode == StageMode.Main) s.Selected = st.No;
             Profile.Save();
             Launch(st);
@@ -425,7 +461,8 @@ namespace Liangshan
             if (!_spentStaminaThisRun || _settled || _battle == null || _battle.B == null) return false;
             var b = _battle.B;
             if (b.Stage.Mode != StageMode.Main) return false;
-            return b.Wave <= 2 && b.Wall >= b.WallMax - 0.5f && Profile.S.FreeRetreats < 10;
+            int safeWave = b.WaveLeaped ? b.Stage.StartWaveNo : 2;
+            return b.Wave <= safeWave && b.Wall >= b.WallMax - 0.5f && Profile.S.FreeRetreats < 10;
         }
 
         public void QuitFromPause()
@@ -486,6 +523,15 @@ namespace Liangshan
                 && st.Mode == StageMode.Main && st.No == 1;
             _seed = _autoSkill >= 0 ? 20261031 + _autoSkill : Environment.TickCount;
             _battle.Begin(_seed, st, lo, tutorial);
+            if (st.Affix != null)
+            {
+                _battle.Hud?.Banner($"天时 · {st.Affix.Name}", st.Affix.Desc, Pal.Hex(st.Affix.GlowHex), "ic_flag", true);
+            }
+            if (_battle.B.WaveLeaped)
+            {
+                _battle.Hud?.QueueCoin(180);
+                _battle.Hud?.Banner("极速波次跃迁 · 直冲第 3 波！", "开局金币 +180 · 起步主力已就位 · 极速畅刷！", Pal.Hex("1D9E6E"), "ic_flag", true);
+            }
             if (_guideLv2Debut)
             {
                 _guideLv2Debut = false;
@@ -538,13 +584,28 @@ namespace Liangshan
             }
             _floatLayer.SetAsFirstSibling();
             Sfx.PlayMusic(st.Mode == StageMode.Main && st.IsChapterBoss ? Bgm.Boss : Bgm.Battle);
-            string mode = st.Mode == StageMode.Daily ? "daily" : st.Mode == StageMode.Escort ? "escort" : st.Mode == StageMode.Coop ? "coop" : "main";
+            string mode = st.Mode == StageMode.Daily ? "daily" : st.Mode == StageMode.Escort ? "escort" : st.Mode == StageMode.Coop ? "coop" : st.Mode == StageMode.Endless ? "endless" : "main";
             Analytics.LevelStart(st.No, st.Title, mode);
         }
 
         Rewards Compute(Battle b, bool win)
         {
             if (b.Stage.Mode == StageMode.Escort && _escortRecordOnly) return new Rewards();
+            if (b.Stage.Mode == StageMode.Endless)
+            {
+                var r = new Rewards();
+                int w = b.EndlessClearedWaves;
+                if (w > 0)
+                {
+                    r.Add(Cur.Copper, 800 + w * 260 + Math.Min(4000, b.Kills * 2));
+                    r.Add(Cur.Iron, 6 + w * 2);
+                    r.Add(Cur.ForgeStone, Math.Max(4, w * 2));
+                    r.Add(Cur.Silk, 80 + w * 28);
+                    if (w >= 10) r.Add(Cur.Meteor, Math.Min(8, w / 5));
+                    if (w >= 15) r.Add(Cur.Refine, Math.Min(6, w / 5));
+                }
+                return r;
+            }
             return Meta.BattleRewards(Profile.S, b.Stage, win, b.Wave, b.WallMax > 0 ? b.Wall / b.WallMax : 0, b.PortersKilled, new Rng(_seed ^ 0x5A5A));
         }
 
@@ -555,6 +616,19 @@ namespace Liangshan
         {
             if (_settled) return _last;
             _settled = true;
+            if (b.Stage.Mode == StageMode.Endless)
+            {
+                if (b.EndlessClearedWaves > 0) Analytics.LevelClear(b.EndlessClearedWaves, b.Kills);
+                else Analytics.LevelFail("endless_0", Math.Max(1, b.Wave), b.Kills);
+                var es = Profile.S;
+                var er = Meta.FinishEndless(es, Profile.TodayCst, b.EndlessClearedWaves, b.Kills, new Rng(_seed ^ 0x5A5A), out bool newRec);
+                if (newRec) Ui.Toast($"刷新本周无尽纪录：守住第 {b.EndlessClearedWaves} 波！", 240);
+                Meta.MarkSeen(es, b.Seen);
+                Profile.Save();
+                if (b.EndlessClearedWaves > 0) RankService.SubmitIfChanged();
+                _last = er;
+                return er;
+            }
             if (win) Analytics.LevelClear(b.Wave, b.Kills);
             else Analytics.LevelFail("lose", b.Wave, b.Kills);
             var s = Profile.S;
@@ -1894,8 +1968,126 @@ namespace Liangshan
             yield return Snap("nav_06_newbie_4tabs");
         }
 
+        /// <summary>v1.4.0 Sprint D 专项双分辨率实机验收：16 位 4★ 满星预览、三系元素反应联招、极速波次跃迁、6 套方案与双轨音量滑条。</summary>
+        IEnumerator SprintDQaShots()
+        {
+            var s = Meta.NewSave(Profile.Now);
+            s.Day = Profile.Today;
+            s.Cleared = 16;
+            s.Selected = 12;
+            s.CoopClears = 2;
+            s.Copper = 180000;
+            s.Ingots = 3600;
+            s.ForgeStones = 240;
+            s.RefineStones = 180;
+            s.TutorialDone = 1;
+            s.GuideStage = Meta.GuideLoopDone;
+            s.GuideFlags = ~0;
+            for (int i = 0; i < Defs.HeroCount; i++) { s.HeroLv[i] = 15; s.Shards[i] = 40; }
+            s.Lineup = new[] { (int)HeroId.QinMing, (int)HeroId.FanRui, (int)HeroId.GongSun, (int)HeroId.ShanTinggui };
+            Meta.Normalize(s);
+            Meta.SetPresetName(s, 0, "元素联招");
+            Meta.SetPresetName(s, 1, "速推主线");
+            Meta.SetPresetName(s, 2, "邻村驰援");
+            Meta.SetPresetName(s, 3, "首领爆破");
+            Meta.SetPresetName(s, 4, "全传说阵");
+            Meta.SetPresetName(s, 5, "休闲摸鱼");
+            PlayerPrefs.SetInt("wave_leap_main", 1);
+            PlayerPrefs.SetInt("wave_leap_coop", 1);
+            Sfx.BgmVolume = 0.70f;
+            Sfx.SfxVolume = 1.0f;
+            Sfx.Music = true;
+            Sfx.On = true;
+            Sfx.SavePrefs();
+            Profile.Use(s);
+
+            ShowHome(HomeScreen.TabBattle);
+            yield return WaitReal(0.55f);
+            yield return Snap("sd_01_home_leap_synergy");
+
+            MetaUi.BondTip(_home.Layer, Meta.Lineup(s));
+            yield return WaitReal(0.35f);
+            yield return Snap("sd_02_bond_reactions");
+
+            MetaUi.HeroDetail(_home.Layer, HeroId.LuJunyi, true);
+            yield return WaitReal(0.45f);
+            yield return Snap("sd_03_hero_s4_lujunyi");
+
+            MetaUi.HeroDetail(_home.Layer, HeroId.HuSanniang, true);
+            yield return WaitReal(0.45f);
+            yield return Snap("sd_04_hero_s4_husanniang");
+
+            ShowHome(HomeScreen.TabHero);
+            yield return WaitReal(0.50f);
+            yield return Snap("sd_05_squad_6presets");
+
+            ShowHome(HomeScreen.TabForge);
+            yield return WaitReal(0.50f);
+            yield return Snap("sd_06_forge_6presets");
+
+            MetaUi.Cloak(_home.Layer);
+            yield return WaitReal(0.40f);
+            yield return Snap("sd_10_cloak_6presets");
+
+            MetaUi.Settings(_home.Layer);
+            yield return WaitReal(0.40f);
+            yield return Snap("sd_07_settings_mixer");
+
+            ShowHome(HomeScreen.TabFort);
+            yield return WaitReal(0.30f);
+            MetaUi.CoopHub(_home.Layer);
+            yield return WaitReal(0.45f);
+            yield return Snap("sd_08_coop_waveleap");
+
+            var leapSt = Defs.Level(12).WithStartWave(Meta.WaveLeapTarget);
+            Play(leapSt);
+            yield return WaitReal(0.35f);
+            if (_battle != null && _battle.B != null)
+            {
+                var b = _battle.B;
+                HeroId[] showcase = { HeroId.LuJunyi, HeroId.QinMing, HeroId.FanRui, HeroId.GongSun, HeroId.HuSanniang, HeroId.WuYong };
+                for (int i = 0; i < showcase.Length && i < b.Slots.Count; i++)
+                    b.Slots[i].Unit = new Unit { Id = 9000 + i, Hero = showcase[i], Star = 4, Cd = 0.08f };
+                b.Events.Add(new BattleEvent { Type = Ev.Move });
+                _battle.Speed = 1.5f;
+                for (int k = 0; k < 18; k++)
+                {
+                    yield return WaitReal(0.10f);
+                    if (b.Enemies.Count >= 6) break;
+                }
+                var ePos = b.Enemies.Count > 0 ? b.Enemies[0].Pos : new V2(0.3f, 0.9f);
+                var ePos2 = b.Enemies.Count > 1 ? b.Enemies[1].Pos : new V2(-1.7f, 0.3f);
+                var ePos3 = b.Enemies.Count > 2 ? b.Enemies[2].Pos : new V2(1.7f, 1.8f);
+                b.Events.Add(new BattleEvent
+                {
+                    Type = Ev.ElementReact, Slot = (int)Defs.ElementReactKind.FireThunder,
+                    Value = 4860, Pos = ePos, From = ePos, Radius = 1.6f, Hero = HeroId.GongSun,
+                });
+                yield return WaitReal(0.22f);
+                b.Events.Add(new BattleEvent
+                {
+                    Type = Ev.ElementReact, Slot = (int)Defs.ElementReactKind.FireWind,
+                    Value = 3240, Pos = ePos2, From = ePos2, Radius = 1.8f, Hero = HeroId.FanRui,
+                });
+                yield return WaitReal(0.22f);
+                b.Events.Add(new BattleEvent
+                {
+                    Type = Ev.ElementReact, Slot = (int)Defs.ElementReactKind.WaterThunder,
+                    Value = 2680, Pos = ePos3, From = ePos, Radius = 2f, Hero = HeroId.GongSun,
+                });
+                yield return WaitReal(0.08f);
+                yield return Snap("sd_09_battle_reactions_leap");
+            }
+        }
+
         IEnumerator SelfCheck()
         {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-sprintdqa") >= 0)
+            {
+                yield return SprintDQaShots();
+                Application.Quit(0);
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-navqa") >= 0)
             {
                 yield return NavBarQaShots();

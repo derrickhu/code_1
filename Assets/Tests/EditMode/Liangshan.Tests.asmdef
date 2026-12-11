@@ -3,6 +3,7 @@
     "rootNamespace": "Liangshan.Tests",
     "references": [
         "Liangshan.Sim",
+        "Gp.PublishSdk",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

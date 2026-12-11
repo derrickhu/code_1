@@ -1762,7 +1762,10 @@ namespace Liangshan
                 }
                 else
                 {
-                    bkRt.sizeDelta = new Vector2(w * 1.3f + size * 1.3f, size * 1.7f);
+                    float bh = size * 1.7f;
+                    float bw = Mathf.Max(w * 1.3f + size * 1.3f, bh * 3.6f);
+                    bh = Mathf.Clamp(bh, bw / 4.4f, bw / 3.5f);
+                    bkRt.sizeDelta = new Vector2(bw, bh);
                     bkRt.anchoredPosition = new Vector2(size * 0.18f, -size * 0.06f);
                 }
                 bkRt.localRotation = Quaternion.Euler(0, 0, kind == Tx.Crit ? backSpin : 0f);
@@ -1798,8 +1801,35 @@ namespace Liangshan
                 world.y += sp.y;
             }
 
+            if (kind == Tx.Skill) world.y += 1.05f;
+
             var rt = g.Rt;
             var p0 = new Vector2((world.x + driftX) * 100f, -Ui.FromTop(world.y));
+            // 动态浮字防叠：与同屏存活飘字/联招墨条做 0-GC 轻避让，彻底消除联招飘字压盖伤害数字
+            float myHalfW = Mathf.Max(40f, (back != null ? bkRt.sizeDelta.x : w) * 0.5f) + 12f;
+            float myHalfH = Mathf.Max(28f, (back != null ? bkRt.sizeDelta.y : size) * 0.5f) + 6f;
+            float topLimitY = -(Ui.SafeTop + 170f);
+            for (int pass = 0; pass < 4; pass++)
+            {
+                bool hitOther = false;
+                for (int ci = 0; ci < _textLayer.childCount; ci++)
+                {
+                    var child = _textLayer.GetChild(ci);
+                    if (child == rt || !child.gameObject.activeSelf) continue;
+                    var other = child.GetComponent<Tag>();
+                    if (other == null) continue;
+                    var op = other.Rt.anchoredPosition;
+                    float ow = other.Back != null && other.Back.enabled ? other.Back.rectTransform.sizeDelta.x * 0.5f : Mathf.Max(36f, other.T.preferredWidth * 0.5f);
+                    float oh = other.Back != null && other.Back.enabled ? other.Back.rectTransform.sizeDelta.y * 0.5f : Mathf.Max(24f, other.T.fontSize * 0.55f);
+                    if (Mathf.Abs(op.x - p0.x) < myHalfW + ow && Mathf.Abs(op.y - p0.y) < myHalfH + oh)
+                    {
+                        p0.y = Mathf.Min(topLimitY, op.y + myHalfH + oh + 6f);
+                        hitOther = true;
+                        break;
+                    }
+                }
+                if (!hitOther) break;
+            }
             float arcX = driftX * 26f;
             float peakY = rise * 100f;
             rt.anchoredPosition = p0;
@@ -1829,13 +1859,13 @@ namespace Liangshan
                     }
                     case Tx.Skill:
                     {
-                        // 墨条先横向刷开，毛笔字随后落下
+                        // 墨条等比舒展并淡入（严守 1:1 比例零畸变），毛笔字随后落定
                         float reveal = Tween.OutCubic(Mathf.Clamp01(k / 0.14f));
-                        bkRt.localScale = new Vector3(reveal, 0.7f + 0.3f * reveal, 1f);
+                        bkRt.localScale = Vector3.one * (0.86f + 0.14f * reveal);
                         float tk = Mathf.Clamp01((k - 0.05f) / 0.12f);
-                        sc = Mathf.Lerp(1.55f, 1f, Tween.OutCubic(tk));
+                        sc = Mathf.Lerp(1.38f, 1f, Tween.OutCubic(tk));
                         t.color = Color.white.A(a * Mathf.Clamp01(tk * 2f));
-                        bk.color = Color.white.A(a);
+                        bk.color = Color.white.A(a * reveal);
                         y = peakY * Tween.OutCubic(k);
                         x = 0f;
                         rt.anchoredPosition = p0 + new Vector2(x, y);
@@ -1863,7 +1893,7 @@ namespace Liangshan
                 t.color = Color.white.A(a);
             });
             t.rectTransform.localScale = Vector3.one;
-            if (kind == Tx.Skill) bkRt.localScale = new Vector3(0f, 0.7f, 1f);
+            if (kind == Tx.Skill) bkRt.localScale = Vector3.one * 0.86f;
         }
 
         /// <summary>跟随世界坐标的常驻小字（精英/首领头顶血条层数），调用方每帧 Place、用完自己 Destroy。</summary>

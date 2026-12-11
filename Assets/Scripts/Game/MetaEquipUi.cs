@@ -149,7 +149,7 @@ namespace Liangshan
 
             if (affixCap == 0)
             {
-                Ui.Label(affWell.transform, "凡品 / 精良装无附加词条\n打关、扫荡、训练场或汤隆打铁可获取高品词条装", 26, Pal.Hex("8A7E6E"),
+                Ui.Label(affWell.transform, "凡品 / 精良装无附加词条\n打关、扫荡、训练场或铁匠打铁可获取高品词条装", 26, Pal.SubInk,
                     new Vector2(0f, -18f), new Vector2(780f, 90f), TextAnchor.MiddleCenter, Fonts.Heavy);
             }
             else
@@ -749,23 +749,23 @@ namespace Liangshan
 
             int tier = Meta.EquipTierOfStage(Math.Max(1, S.Cleared + 1));
             int adLeft = Meta.AdSmithCraftMax - S.AdSmithCraft;
-            MetaUi.Modal(layer, "smith_craft", "汤隆定向打造", new Vector2(940f, 1140f), out var p, Pal.Hex("B85A14"));
+            MetaUi.Modal(layer, "smith_craft", "铁匠定向打造", new Vector2(940f, 1140f), out var p, Pal.Hex("B85A14"));
             const float top = 570f;
 
             // 说明拆成三行独立标签。框高必须大于字号行高，否则整行会被裁掉；禁止换行，避免再叠到下一行。
             const float barH = 200f;
-            var topBar = Ui.Skin(p, "row", new Vector2(868f, barH), new Vector2(0f, top - 190f), 1f, Pal.Hex("FFF6E6"));
+            var topBar = Ui.Skin(p, "row", new Vector2(868f, barH), new Vector2(0f, top - 190f), 1f);
             Ui.Icon(topBar.transform, "ic_smith", 112f, new Vector2(-350f, 0f));
-            string epic = $"<color=#{MetaUi.EquipQualInkHex(3)}>史诗（紫）</color>";
-            string legend = $"<color=#{MetaUi.EquipQualInkHex(4)}>传说（金）</color>";
+            string epic = $"<color=#CFA8FF>史诗（紫）</color>";
+            string legend = $"<color=#FFE27A>传说（金）</color>";
             string rate = S.Cleared >= 49
-                ? $"保底{epic}  ·  35% {legend}  ·  8% <color=#{MetaUi.EquipQualInkHex(5)}>绝世（红）</color>"
+                ? $"保底{epic}  ·  35% {legend}  ·  8% <color=#FF907A>绝世（红）</color>"
                 : $"保底{epic}  ·  35% {legend}";
-            LockCraftLine(Ui.Label(topBar.transform, $"自选部位打造 <color=#C85A0E>{Meta.EquipLevelOfTier(tier)}级</color> 高品装备", 30, Pal.Hex("5A2A06"),
+            LockCraftLine(Ui.Label(topBar.transform, $"自选部位打造 <color=#FFE27A>{Meta.EquipLevelOfTier(tier)}级</color> 高品装备", 30, Pal.Cream,
                 new Vector2(58f, 50f), new Vector2(620f, 48f), TextAnchor.MiddleLeft, Fonts.Heavy));
-            LockCraftLine(Ui.Label(topBar.transform, rate, 22, Pal.Hex("8A5220"),
+            LockCraftLine(Ui.Label(topBar.transform, rate, 22, Pal.Hex("B8D2EC"),
                 new Vector2(58f, 2f), new Vector2(620f, 40f), TextAnchor.MiddleLeft, Fonts.Heavy));
-            LockCraftLine(Ui.Label(topBar.transform, "玉佩 / 盘龙角可出<color=#C85A0E>【多宝孔】</color>", 22, Pal.Hex("8A5220"),
+            LockCraftLine(Ui.Label(topBar.transform, "玉佩 / 盘龙角可出<color=#FFE27A>【多宝孔】</color>", 22, Pal.Hex("B8D2EC"),
                 new Vector2(58f, -46f), new Vector2(620f, 40f), TextAnchor.MiddleLeft, Fonts.Heavy));
 
             // 2×3 部位选择卡（100% 原画手绘皮肤：row / row_claim 浮雕卡底 + forge_sel 四角鎏金框 + btn_gold 立体角标，零绘制感、零闪烁）
@@ -790,7 +790,7 @@ namespace Liangshan
                     cardOffSkins[k].SetActive(!on);
                     cardSelFrames[k].SetActive(on);
                     cardIconGlows[k].SetActive(on);
-                    cardTitles[k].color = on ? Pal.Hex("6B3204") : Pal.Ink;
+                    cardTitles[k].color = on ? Pal.Champagne : Pal.Cream;
                     cardBadges[k].SetActive(on);
                 }
                 if (mainBtnTxt != null)
@@ -833,7 +833,7 @@ namespace Liangshan
                 Ui.Icon(wrap, d.Icon, 86f, new Vector2(-128f, 4f));
 
                 // 右侧文字与特效标签
-                var titleLbl = Ui.Label(wrap, d.Name, 30, Pal.Ink, new Vector2(56f, 44f), new Vector2(226f, 38f), TextAnchor.MiddleLeft, Fonts.Heavy);
+                var titleLbl = Ui.Label(wrap, d.Name, 30, Pal.Cream, new Vector2(56f, 44f), new Vector2(226f, 38f), TextAnchor.MiddleLeft, Fonts.Heavy);
                 cardTitles[i] = titleLbl;
                 string curDesc = cur != null
                     ? $"现穿：{Meta.EquipLevelOfTier(cur.Tier)}级 <color=#{MetaUi.EquipQualInkHex(cq)}>{Meta.EquipQualityNames[cq]}</color>"
@@ -874,7 +874,7 @@ namespace Liangshan
             string initBtnTxt = can ? $"免费打造【{Meta.Equips[_craftSlot].Name}】({adLeft}/{Meta.AdSmithCraftMax})" : "今日打造次数已用完";
             var craftBtn = Ui.Btn(p, initBtnTxt, new Vector2(560f, 112f), new Vector2(0f, -top + 106f), can ? Pal.Green : Pal.Slate, () =>
             {
-                if (!can) { Sfx.Play(Snd.Deny); Ui.Toast("今日汤隆定向打造已用完，明日刷新", 200f); return; }
+                if (!can) { Sfx.Play(Snd.Deny); Ui.Toast("今日铁匠定向打造已用完，明日刷新", 200f); return; }
                 Ads.Show("gear_smith_craft", () =>
                 {
                     var eq = Meta.SmithCraftEquip(S, _craftSlot, new Rng(Environment.TickCount));

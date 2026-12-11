@@ -84,6 +84,7 @@ namespace Liangshan
         static Action<bool> _adClosed;
         static Action<string> _adError;
         static bool _adBusy;
+        public static bool IsAdBusy => _adBusy;
         static Action<bool> _shareCb;
         static Action<bool> _clipSetCb;
         static Action<string> _clipGetCb;

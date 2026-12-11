@@ -100,6 +100,9 @@ namespace Liangshan
         /// <summary>桌面自检用：命令行 -safe-top / -safe-bottom（屏幕像素）模拟微信胶囊和底部横条。</summary>
         public static float FakeSafeTopPx = -1f, FakeSafeBottomPx = -1f;
 
+        /// <summary>动态切换安全区模拟参数时强制刷新测量缓存。</summary>
+        public static void InvalidateSafeArea() => _safeKey = int.MinValue;
+
         // ---------- 搭建 ----------
 
         public static RectTransform Rect(Transform parent, string name = "rect")
@@ -553,6 +556,7 @@ namespace Liangshan
             var body = Rect(holder, "body");
             body.sizeDelta = size;
             var faceImg = Skin(body, skin, size, Vector2.zero, bScale, null, "face");
+            if (skin == "btn_blue") faceImg.color = new Color(0.80f, 0.88f, 0.98f, 1f);
             faceImg.raycastTarget = false;
 
             float iconW = icon != null ? Mathf.Min(size.y * 0.62f, 64f) : 0f;
@@ -604,6 +608,7 @@ namespace Liangshan
             var body = Rect(holder, "body");
             body.sizeDelta = size;
             var faceImg = Skin(body, skin, size, Vector2.zero, bScale, null, "face");
+            if (skin == "btn_blue") faceImg.color = new Color(0.80f, 0.88f, 0.98f, 1f);
             faceImg.raycastTarget = false;
 
             bool goldFace = baseSkin == "btn_gold";
@@ -682,9 +687,9 @@ namespace Liangshan
             sheen.rectTransform.sizeDelta = new Vector2(200f, size.y * 1.42f);
             sheen.color = new Color(1f, 0.99f, 0.90f, 0f);
 
-            var starTop = Icon(body, "ui/fx_gold_star", 72f, new Vector2(4f, size.y * 0.5f - 2f), "starTop");
-            var starRight = Icon(body, "ui/fx_gold_star", 46f, new Vector2(size.x * 0.5f - 24f, -3f), "starRight");
-            var starLeft = Icon(body, "ui/fx_gold_star", 36f, new Vector2(-size.x * 0.5f + 50f, size.y * 0.5f - 14f), "starLeft");
+            var starTop = Icon(body, "ui/fx_gold_star", 38f, new Vector2(size.x * 0.5f - 58f, size.y * 0.5f - 4f), "starTop");
+            var starRight = Icon(body, "ui/fx_gold_star", 36f, new Vector2(size.x * 0.5f - 22f, -4f), "starRight");
+            var starLeft = Icon(body, "ui/fx_gold_star", 34f, new Vector2(-size.x * 0.5f + 50f, size.y * 0.5f - 10f), "starLeft");
 
             Tween.Run(holder, 9999f, _ =>
             {
@@ -1132,14 +1137,23 @@ namespace Liangshan
             const float maxInnerW = 840f;
             string raw = s ?? "";
             bool hasRich = raw.IndexOf("<color=", StringComparison.OrdinalIgnoreCase) >= 0;
+            string plainRich = hasRich ? System.Text.RegularExpressions.Regex.Replace(raw, "<[^>]+>", "") : raw;
             string clean = hasRich ? raw : FormatCjkBody(raw);
             string wrapped = hasRich ? raw : FlowText(Root, clean, fontSz, Fonts.Heavy, maxInnerW);
-            float measuredW = hasRich ? Mathf.Min(maxInnerW, raw.Length * 36f) : WidestLine(Root, wrapped, fontSz, Fonts.Heavy);
+            float measuredW = hasRich
+                ? Mathf.Min(maxInnerW, WidestLine(Root, plainRich, fontSz, Fonts.Heavy))
+                : WidestLine(Root, wrapped, fontSz, Fonts.Heavy);
             int lines = 1;
             for (int i = 0; i < wrapped.Length; i++) if (wrapped[i] == '\n') lines++;
+            if (hasRich)
+            {
+                float fullW = WidestLine(Root, plainRich, fontSz, Fonts.Heavy);
+                int estLines = Mathf.Max(1, Mathf.CeilToInt(fullW / (maxInnerW - 24f)));
+                if (estLines > lines) lines = estLines;
+            }
 
             float pw = Mathf.Clamp(measuredW + 104f, 320f, 940f);
-            float ph = lines > 1 ? 56f + lines * 44f : 88f;
+            float ph = lines > 1 ? 64f + lines * 48f : 88f;
             var size = new Vector2(pw, ph);
             Image plate;
             Color ink;
@@ -1154,8 +1168,15 @@ namespace Liangshan
                 ink = Pal.Cream;
             }
             string shown = hasRich || bg.HasValue ? wrapped : TintNums(wrapped);
-            var lbl = Label(plate.transform, shown, fontSz, ink, Vector2.zero, new Vector2(pw - 64f, ph - 16f), TextAnchor.MiddleCenter, Fonts.Heavy);
+            var lbl = Label(plate.transform, shown, fontSz, ink, Vector2.zero, new Vector2(pw - 84f, ph - 20f), TextAnchor.MiddleCenter, Fonts.Heavy);
             lbl.lineSpacing = 1.08f;
+            float realH = lbl.preferredHeight;
+            if (realH > ph - 28f)
+            {
+                ph = Mathf.Ceil(realH + 38f);
+                plate.rectTransform.sizeDelta = new Vector2(pw, ph);
+                lbl.rectTransform.sizeDelta = new Vector2(pw - 84f, ph - 20f);
+            }
             plate.transform.SetAsLastSibling();
             Tween.Pop(plate.transform, 0.22f);
             Tween.Run(plate, 1.8f, k => { }, () => { if (plate) UnityEngine.Object.Destroy(plate.gameObject); });

@@ -59,9 +59,9 @@ namespace Liangshan.Tests
                 Assert.IsTrue(File.Exists(full), $"Missing 4-star hero sprite: {full}");
                 Assert.Greater(new FileInfo(full).Length, 20000, $"4-star sprite looks corrupt/empty: {full}");
             }
-            // Non-top-8 heroes gracefully return false/null without throwing
-            Assert.IsFalse(Defs.HasStar4Form(HeroId.WuYong));
-            Assert.IsNull(Defs.Star4Art(HeroId.WuYong));
+            // Non-awakened heroes gracefully return false/null without throwing (WuYong upgraded to 4★ in v1.4.0 Sprint D)
+            Assert.IsFalse(Defs.HasStar4Form(HeroId.KongLiang));
+            Assert.IsNull(Defs.Star4Art(HeroId.KongLiang));
         }
 
         [Test]

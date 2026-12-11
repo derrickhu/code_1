@@ -237,8 +237,8 @@ namespace Liangshan
                 slot.LabelRt = lbl.rectTransform;
                 slot.Stroke = lbl.GetComponent<CrispStroke>();
 
-                // 底部鎏金菱形聚焦宝石（仅当前选中页签亮起，与底沿金边保持清晰呼吸距）
-                var dia = Ui.Box(rt, new Vector2(22f, 14f), new Vector2(0f, 14f), Color.white.A(0f), diaSpr, "diamond");
+                // 底部鎏金菱形聚焦宝石（保持近 1:1 原图比例杜绝拉伸变形，仅当前选中页签亮起）
+                var dia = Ui.Box(rt, new Vector2(18f, 16f), new Vector2(0f, 14f), Color.white.A(0f), diaSpr, "diamond");
                 dia.type = Image.Type.Simple;
                 dia.rectTransform.anchorMin = dia.rectTransform.anchorMax = new Vector2(0.5f, 0f);
                 dia.raycastTarget = false;

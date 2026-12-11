@@ -62,7 +62,9 @@ namespace Liangshan
             if (!_attributionTracked)
             {
                 _attributionTracked = true;
-                PublishSdk.Analytics.CaptureLaunchAttribution(null, false);
+                // PublishBridge.Init() 已在微信运行时通过 PublishSdk.Init 自动采集首触归因，此处避免重复上报
+                if (!PublishBridge.Initialized || !WxPlatformBridge.IsWeChatRuntime)
+                    PublishSdk.Analytics.CaptureLaunchAttribution(null, false);
             }
             if (!_bootTracked)
             {
@@ -282,6 +284,7 @@ namespace Liangshan
         static void Ensure()
         {
             if (_ready) return;
+            PublishBridge.Init();
             PublishSdk.Analytics.Init(new PublishAnalyticsOptions
             {
                 GameKey = GameKey,
@@ -292,6 +295,8 @@ namespace Liangshan
                 AutoRefreshNetwork = true,
                 AutoInstallErrorHook = true,
             });
+            if (!Silent)
+                PublishSdk.Analytics.InstallUnityErrorHook();
             var go = new GameObject("Analytics");
             UnityEngine.Object.DontDestroyOnLoad(go);
             _pump = go.AddComponent<Pump>();

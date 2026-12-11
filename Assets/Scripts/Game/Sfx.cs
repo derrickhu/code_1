@@ -63,14 +63,19 @@ namespace Liangshan
         public static bool VoiceOn = true;
         public static bool VillageVoicesEnabled = false;
         public static bool LowPerf = false;
+        /// <summary>v1.4.0 Sprint D3：BGM / SFX 双轨独立音量（0..1，持久化至 PlayerPrefs）。</summary>
+        public static float BgmVolume = 1f;
+        public static float SfxVolume = 1f;
 
-        /// <summary>双轨音量、武将语音与流畅省电本地持久化，冷启即刻生效。</summary>
+        /// <summary>双轨音量、乡亲语音与流畅省电本地持久化，冷启即刻生效。</summary>
         public static void LoadPrefs()
         {
             Music = PlayerPrefs.GetInt("sfx_music", 1) != 0;
             On = PlayerPrefs.GetInt("sfx_sound", 1) != 0;
             VoiceOn = PlayerPrefs.GetInt("sfx_voice", 1) != 0;
             LowPerf = PlayerPrefs.GetInt("perf_low", 0) != 0;
+            BgmVolume = Mathf.Clamp01(PlayerPrefs.GetFloat("bgm_volume", 1f));
+            SfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat("sfx_volume", 1f));
         }
 
         public static void SavePrefs()
@@ -79,7 +84,28 @@ namespace Liangshan
             PlayerPrefs.SetInt("sfx_sound", On ? 1 : 0);
             PlayerPrefs.SetInt("sfx_voice", VoiceOn ? 1 : 0);
             PlayerPrefs.SetInt("perf_low", LowPerf ? 1 : 0);
+            PlayerPrefs.SetFloat("bgm_volume", Mathf.Clamp01(BgmVolume));
+            PlayerPrefs.SetFloat("sfx_volume", Mathf.Clamp01(SfxVolume));
             PlayerPrefs.Save();
+        }
+
+        public static void SetBgmVolume(float v)
+        {
+            BgmVolume = Mathf.Clamp01(v);
+            Music = BgmVolume > 0.01f;
+            SavePrefs();
+            if (_i != null && _i._bgm != null)
+            {
+                if (!Music) _i._bgm.volume = 0f;
+                else if (_i._want == Bgm.None && _i._playing == Bgm.None) PlayMusic(Bgm.Menu);
+            }
+        }
+
+        public static void SetSfxVolume(float v)
+        {
+            SfxVolume = Mathf.Clamp01(v);
+            On = SfxVolume > 0.01f;
+            SavePrefs();
         }
 
         public static void SyncFromSave(Liangshan.Sim.SaveData s)
@@ -89,6 +115,8 @@ namespace Liangshan
             On = s.Sound != 0;
             VoiceOn = s.VoiceMuted == 0;
             LowPerf = s.LowPerf != 0;
+            if (Music && BgmVolume <= 0.01f) BgmVolume = 0.70f;
+            if (On && SfxVolume <= 0.01f) SfxVolume = 0.70f;
             SavePrefs();
         }
 
@@ -448,7 +476,7 @@ namespace Liangshan
 
         public static void Play(Snd s, float vol = 1f, float pitch = 1f)
         {
-            if (_i == null || !On || _i._adMuted) return;
+            if (_i == null || !On || SfxVolume <= 0.01f || _i._adMuted) return;
             if (!_i._clips.TryGetValue(s, out var clip) || clip == null) return;
 
             float now = Time.unscaledTime;
@@ -457,7 +485,7 @@ namespace Liangshan
             _i._last[s] = now;
 
             AudioSource src;
-            float gain = vol;
+            float gain = vol * SfxVolume;
             if (IsUi(s))
             {
                 src = _i._uiSrc[_i._nextUi];
@@ -521,7 +549,7 @@ namespace Liangshan
                 if (_music.TryGetValue(_want, out var clip) && clip != null) StartBgm(clip, _want);
                 else StartCoroutine(Fetch(_want));
             }
-            float baseTarget = _playing == Bgm.Battle || _playing == Bgm.Boss ? 0.30f : 0.44f;
+            float baseTarget = (_playing == Bgm.Battle || _playing == Bgm.Boss ? 0.30f : 0.44f) * (Music ? BgmVolume : 0f);
             float target = _bgmDuck > 0f ? baseTarget * 0.68f : baseTarget;
             if (_bgmOn) _bgm.volume = Mathf.MoveTowards(_bgm.volume, target, dt * (_bgmDuck > 0f ? 2.2f : 0.6f));
         }

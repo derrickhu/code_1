@@ -11,8 +11,9 @@ namespace Liangshan
     {
         static readonly Color Claim = Pal.Gold;
         static readonly Color Grass = Pal.Green;
-        static readonly Color WarmTitle = Pal.Hex("443322");
-        static readonly Color WarmSub = Pal.Hex("7C6852");
+        // 04 风格深海蓝底板高对比字色体系（panel/row/modal_well 全为 #080D1A~#1C2B48 深底，WCAG CR > 7.5）
+        static readonly Color WarmTitle = Pal.Hex("EDF4FF");
+        static readonly Color WarmSub = Pal.Hex("9BB5D4");
 
         // ---------------- 通用部件 ----------------
 

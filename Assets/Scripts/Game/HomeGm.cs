@@ -3,6 +3,7 @@
 #endif
 using System;
 using System.Collections.Generic;
+using Gp.PublishSdk;
 using Liangshan.Sim;
 using UnityEngine;
 using UnityEngine.UI;
@@ -10,7 +11,7 @@ using UnityEngine.UI;
 namespace Liangshan
 {
     /// <summary>
-    /// GM 权限中心：同时支持「开发环境（编辑器/微信开发者工具）」与「经分通用游戏管理远程授权（GameManage）」。
+    /// GM 权限中心：委托 com.gp.publish-sdk 的 PublishSdk.Manage 双轨门控，同时支持「开发环境（编辑器/微信或抖音开发者工具）」与「经分通用游戏管理远程授权」。
     /// 注意：广告兜底 / 游戏圈模拟只看 IsDevEnv，真机 GM 账号仍走真实广告与游戏圈能力。
     /// </summary>
     public static class Gm
@@ -18,14 +19,12 @@ namespace Liangshan
         /// <summary>截图验收强制打开。正式包不要设。</summary>
         public static bool Force;
 
-        public static bool RemoteEnabled { get; private set; }
-        public static string RemoteScope { get; private set; } = "none";
-        public static string RemoteMatchedBy { get; private set; } = "none";
-        public static string RemoteRole { get; private set; } = "none";
-        public static string RemoteLabel { get; private set; } = "";
-        public static bool LastSyncOk { get; private set; }
-
-        static string[] _remotePerms = Array.Empty<string>();
+        public static bool RemoteEnabled => PublishSdk.Manage.RemoteGmEnabled;
+        public static string RemoteScope => PublishSdk.Manage.RemoteScope;
+        public static string RemoteMatchedBy => PublishSdk.Manage.RemoteMatchedBy;
+        public static string RemoteRole => PublishSdk.Manage.RemoteRole;
+        public static string RemoteLabel => PublishSdk.Manage.RemoteLabel;
+        public static bool LastSyncOk => PublishSdk.Manage.LastSyncOk;
 
         /// <summary>远程 GM 权限状态发生变化时通知界面即时显隐 GM 入口。</summary>
         public static event Action Changed;
@@ -56,25 +55,11 @@ namespace Liangshan
             }
         }
 
-        /// <summary>当前是否允许显示和使用 GM 面板（开发环境或经分授权的 GM 账号）。</summary>
-        public static bool Allowed => IsDevEnv || RemoteEnabled;
+        /// <summary>当前是否允许显示和使用 GM 面板（开发环境 || 经分远程授权，走统一包 GmAllowed）。</summary>
+        public static bool Allowed => IsDevEnv || PublishSdk.Manage.GmAllowed;
 
         /// <summary>标准细粒度权限校验（grant / skip_stage / difficulty / guide / battle_gm / wipe）。</summary>
-        public static bool HasPermission(string perm)
-        {
-            if (IsDevEnv) return true;
-            if (!RemoteEnabled) return false;
-            if (string.IsNullOrEmpty(perm)) return true;
-            if (_remotePerms == null || _remotePerms.Length == 0) return false;
-            for (int i = 0; i < _remotePerms.Length; i++)
-            {
-                string p = _remotePerms[i];
-                if (string.Equals(p, "*", StringComparison.Ordinal) ||
-                    string.Equals(p, perm, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            return false;
-        }
+        public static bool HasPermission(string perm) => IsDevEnv || PublishSdk.Manage.HasPermission(perm);
 
         public static string SourceSummary
         {
@@ -94,45 +79,9 @@ namespace Liangshan
             }
         }
 
-        public static void ApplyRemote(bool enabled, string scope, string role, string label, string[] permissions, string matchedBy = "openid")
-        {
-            bool prevAllowed = Allowed;
-            string prevSig = BuildSignature();
+        public static void NotifyChanged() => Changed?.Invoke();
 
-            LastSyncOk = true;
-            RemoteEnabled = enabled;
-            RemoteScope = enabled && !string.IsNullOrEmpty(scope) ? scope : "none";
-            RemoteMatchedBy = enabled && !string.IsNullOrEmpty(matchedBy) ? matchedBy : "none";
-            RemoteRole = enabled && !string.IsNullOrEmpty(role) ? role : "none";
-            RemoteLabel = enabled ? (label ?? "") : "";
-            _remotePerms = enabled && permissions != null && permissions.Length > 0
-                ? permissions
-                : (enabled ? new[] { "*" } : Array.Empty<string>());
-
-            if (prevAllowed != Allowed || prevSig != BuildSignature())
-                Changed?.Invoke();
-        }
-
-        public static void ClearRemote()
-        {
-            bool hadRemote = RemoteEnabled || LastSyncOk;
-            bool prevAllowed = Allowed;
-            LastSyncOk = false;
-            RemoteEnabled = false;
-            RemoteScope = "none";
-            RemoteMatchedBy = "none";
-            RemoteRole = "none";
-            RemoteLabel = "";
-            _remotePerms = Array.Empty<string>();
-            if (hadRemote || prevAllowed != Allowed)
-                Changed?.Invoke();
-        }
-
-        static string BuildSignature()
-        {
-            string perms = _remotePerms != null ? string.Join(",", _remotePerms) : "";
-            return $"{RemoteEnabled}|{RemoteScope}|{RemoteMatchedBy}|{RemoteRole}|{RemoteLabel}|{perms}";
-        }
+        public static void ClearRemote() => PublishSdk.Manage.OnAccountResolved("");
 
         public static float NudgeDifficulty(float delta)
         {
@@ -285,10 +234,10 @@ namespace Liangshan
                 ("洗炼石", Cur.Refine, 20),
                 ("寻宝锤", Cur.Hammer, 20),
                 ("体力", Cur.Stamina, 60),
-                ("锦缎", Cur.Silk, 100),
+                ("防弹布", Cur.Silk, 100),
                 ("玄铁", Cur.Meteor, 20),
-                ("天书残页", Cur.Page, 50),
-                ("玄女天书", Cur.Tome, 10),
+                ("村委残页", Cur.Page, 50),
+                ("村委手册", Cur.Tome, 10),
                 ("装备箱", Cur.GearBox, 5),
             };
             for (int i = 0; i < grants.Length; i++)
@@ -393,9 +342,12 @@ namespace Liangshan
             Profile.Reset();
             GuideCtrl.ResetSoftFollowup();
             PowerBanner.ResetBaseline();
-            CloudSync.FlushNow("wipe");
             Game.I.ShowHome();
-            Ui.Toast("已换成新档，云端一起盖掉", 880);
+            Ui.Toast("已本地清档，正在同步覆盖云端…", 880);
+            CloudSync.WipeRemote(ok =>
+            {
+                Ui.Toast(ok ? "已换成新档，云端已同步清零" : "本地已清档，云端离线待同步", 880);
+            });
         }
 
         public void GmSkip(int count)

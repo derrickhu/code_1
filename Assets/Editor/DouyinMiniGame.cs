@@ -21,7 +21,12 @@ namespace Liangshan.EditorTools
             int code = 1;
             try
             {
+#if !DOUYIN_MINIGAME
                 bool wasmOk = WxMiniGame.ExportCore();
+#else
+                bool wasmOk = false;
+                Debug.LogError("[抖音] DOUYIN_MINIGAME 隔离构建请使用 DyMiniGame.Export（TTSDK 官方通道）。");
+#endif
                 if (!wasmOk)
                 {
                     Debug.LogError("[抖音] 底层 WASM 构建未通过，中止生成抖音工程。");

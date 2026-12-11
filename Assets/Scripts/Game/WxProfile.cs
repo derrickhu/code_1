@@ -5,6 +5,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Text;
+using Gp.PublishSdk;
 using Liangshan.Sim;
 using UnityEngine;
 using UnityEngine.UI;
@@ -38,18 +39,15 @@ namespace Liangshan
         static int _coverGen;
         static Host _host;
 
-        /// <summary>本会话内微信官方隐私保护指引是否已通过（启动、头像授权、游戏圈共用单一真相）。</summary>
-        public static bool PrivacyAgreed { get; private set; }
+        /// <summary>本会话内微信官方隐私保护指引是否已通过（统一委托 WxPrivacyGate.PrivacyAgreed 单一真相）。</summary>
+        public static bool PrivacyAgreed => !CanAsk || WxPrivacyGate.PrivacyAgreed;
 
         /// <summary>最近一次微信隐私接口失败原因，供诊断弹窗与游戏圈提示区分后台未声明与用户拒绝。</summary>
         public static string LastPrivacyErr { get; private set; } = "";
 
         /// <summary>当隐私敏感接口返回 privacy permission is not authorized 时重置缓存，允许下次重新拉起隐私弹窗。</summary>
-        public static void ResetPrivacyAgreed() => PrivacyAgreed = false;
+        public static void ResetPrivacyAgreed() => WxPrivacyGate.ResetForTest();
 
-        static bool _privacyBusy;
-        static Action<bool> _privacyWait;
-        static int _privacySeq;
         static bool _shareInstalled;
         static bool _launchSceneHooked;
         static Action _pendingShareReward;
@@ -455,7 +453,7 @@ namespace Liangshan
 #endif
         }
 
-        /// <summary>复制到系统剪贴板。微信/抖音里必须走原生 setClipboardData。</summary>
+        /// <summary>复制到系统剪贴板（抖音走原生 tt.setClipboardData；微信/桌面统一经 WxClipboard.Copy 调用）。</summary>
         public static void CopyText(string text, Action failed)
         {
             if (string.IsNullOrEmpty(text))
@@ -472,40 +470,11 @@ namespace Liangshan
                 });
                 return;
             }
-#if LIANGSHAN_WX
-            try
-            {
-                WX.SetClipboardData(new SetClipboardDataOption
-                {
-                    data = text,
-                    fail = r =>
-                    {
-                        Debug.LogWarning("[Wx] setClipboardData " + (r != null ? r.errMsg : ""));
-                        failed?.Invoke();
-                    },
-                });
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning("[Wx] setClipboardData " + e.Message);
-                failed?.Invoke();
-            }
-#else
-            GUIUtility.systemCopyBuffer = text;
-#endif
+            PublishBridge.Init();
+            WxClipboard.Copy(text, null, failed);
         }
 
-        static bool HasActiveButton
-        {
-            get
-            {
-#if LIANGSHAN_WX
-                return _btn != null;
-#else
-                return false;
-#endif
-            }
-        }
+        static bool HasActiveButton => _btn != null;
         public static bool CanAsk
         {
             get
@@ -589,71 +558,24 @@ namespace Liangshan
         }
 
         /// <summary>
-        /// 统一微信官方隐私授权入口（启动弹窗 / 头像昵称 / 游戏圈三方共用）：
-        /// - interactive=true：直接调用 WX.RequirePrivacyAuthorize（未同意则弹微信官方隐私指引，已同意微信立刻 success）；
-        /// - interactive=false：仅静默检查 WX.GetPrivacySetting，绝不打断玩家。
+        /// 统一微信官方隐私授权入口（启动弹窗 / 头像昵称 / 游戏圈三方共用，完全委托 com.gp.publish-sdk 的 WxPrivacyGate）：
+        /// - interactive=true：由 WxPrivacyGate 并发合并 + 25s 看门狗拉起官方隐私指引；
+        /// - interactive=false：静默检查是否已同意，绝不打断玩家。
         /// </summary>
         public static void EnsurePrivacy(bool interactive, Action<bool> done)
         {
-            if (!CanAsk || PrivacyAgreed)
+            PublishBridge.Init();
+            if (!CanAsk || WxPrivacyGate.PrivacyAgreed)
             {
-                if (!CanAsk) PrivacyAgreed = true;
+                LastPrivacyErr = "";
                 done?.Invoke(true);
                 return;
             }
-#if LIANGSHAN_WX
-            if (!interactive)
+            WxPrivacyGate.EnsurePrivacy(HostOf(), interactive, ok =>
             {
-                try
-                {
-                    WX.GetPrivacySetting(new GetPrivacySettingOption
-                    {
-                        success = r =>
-                        {
-                            bool ok = r == null || !r.needAuthorization;
-                            if (ok) PrivacyAgreed = true;
-                            done?.Invoke(ok);
-                        },
-                        fail = e =>
-                        {
-                            string msg = e != null ? e.errMsg : "fail";
-                            LastPrivacyErr = msg;
-                            Debug.LogWarning("[WxPrivacy] getPrivacySetting fail: " + msg);
-                            done?.Invoke(false);
-                        },
-                    });
-                }
-                catch (Exception e)
-                {
-                    Debug.LogWarning("[WxPrivacy] getPrivacySetting ex: " + e.Message);
-                    PrivacyAgreed = true;
-                    done?.Invoke(true);
-                }
-                return;
-            }
-
-            if (done != null) _privacyWait += done;
-            if (_privacyBusy) return;
-            _privacyBusy = true;
-            int seq = ++_privacySeq;
-            HostOf().StartCoroutine(PrivacyWatchdog(seq));
-            try
-            {
-                WX.RequirePrivacyAuthorize(new RequirePrivacyAuthorizeOption
-                {
-                    success = _ => FinishPrivacy(seq, true, null),
-                    fail = e => FinishPrivacy(seq, false, e != null ? e.errMsg : "fail"),
-                });
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning("[WxPrivacy] requirePrivacyAuthorize ex: " + e.Message);
-                FinishPrivacy(seq, true, null);
-            }
-#else
-            PrivacyAgreed = true;
-            done?.Invoke(true);
-#endif
+                LastPrivacyErr = ok ? "" : "privacy permission is not authorized";
+                done?.Invoke(ok);
+            });
         }
 
         public static IEnumerator EnsurePrivacyRoutine(bool interactive, Action<bool> done)
@@ -666,43 +588,15 @@ namespace Liangshan
             done?.Invoke(ok);
         }
 
-        static IEnumerator PrivacyWatchdog(int seq)
-        {
-            yield return new WaitForSecondsRealtime(25f);
-            if (_privacyBusy && seq == _privacySeq)
-                FinishPrivacy(seq, false, "timeout");
-        }
-
-        static void FinishPrivacy(int seq, bool ok, string err)
-        {
-            if (seq != _privacySeq && !ok) return;
-            _privacyBusy = false;
-            if (ok)
-            {
-                PrivacyAgreed = true;
-                LastPrivacyErr = "";
-            }
-            else if (!string.IsNullOrEmpty(err))
-            {
-                LastPrivacyErr = err;
-                Debug.LogWarning("[WxPrivacy] requirePrivacyAuthorize fail: " + err);
-            }
-            Action<bool> wait = _privacyWait;
-            _privacyWait = null;
-            wait?.Invoke(ok);
-        }
-
         public static void Hide()
         {
             _coverGen++;
-#if LIANGSHAN_WX
             if (_btn != null)
             {
-                try { _btn.Destroy(); } catch (Exception) { }
+                try { _btn.Dispose(); } catch (Exception) { }
                 _btn = null;
             }
             _btnShown = false;
-#endif
         }
 
         /// <summary>
@@ -781,6 +675,12 @@ namespace Liangshan
                 return true;
             }
             Hide();
+            if (string.Equals(err, "wx_driver_handled_deny", StringComparison.Ordinal))
+            {
+                // WxRuntimeDriver 已拉起系统「去设置」恢复弹窗，此处不重复弹双弹窗或错误 Toast
+                retry?.Invoke();
+                return false;
+            }
             if (Denied(err))
             {
                 AskOpenSetting($"需要你的{host}昵称和头像。可以在设置里打开「用户信息」，回来后再点一次授权。", ok =>
@@ -1044,16 +944,8 @@ namespace Liangshan
                 || err.IndexOf("auth denied", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-#if LIANGSHAN_WX
-        static WXUserInfoButton _btn;
+        static INativeOverlayHandle _btn;
         static bool _btnShown;
-
-        [Serializable]
-        class UserBits
-        {
-            public string nickName;
-            public string avatarUrl;
-        }
 
         static bool IsTopMost(RectTransform modal) =>
             modal != null && !modal.name.EndsWith("_closing", StringComparison.Ordinal)
@@ -1061,90 +953,49 @@ namespace Liangshan
 
         static void ShowButton(RectTransform modal, Rect screenRect, Action<string, string, string> got)
         {
+            PublishBridge.Init();
             if (_btn != null)
             {
-                try { _btn.Destroy(); } catch (Exception) { }
+                try { _btn.Dispose(); } catch (Exception) { }
                 _btn = null;
                 _btnShown = false;
             }
-            var info = WX.GetSystemInfoSync();
-            float winW = info != null ? Convert.ToSingle(info.windowWidth) : Screen.width;
-            float dpr = info != null ? Convert.ToSingle(info.pixelRatio) : 1f;
-            if (dpr < 1f) dpr = 1f;
-            float scale = winW > 0f && Screen.width < winW * 1.5f ? dpr : 1f;
-            int x = Mathf.RoundToInt(screenRect.xMin * scale);
-            int y = Mathf.RoundToInt((Screen.height - screenRect.yMax) * scale);
-            int w = Mathf.Max(1, Mathf.RoundToInt(screenRect.width * scale));
-            int h = Mathf.Max(1, Mathf.RoundToInt(screenRect.height * scale));
-            if (w < 4 || h < 4) return;
-            Debug.Log($"[WxProfile] cover button physical=({x},{y},{w}x{h}) winW={winW} dpr={dpr} screen={Screen.width}x{Screen.height}");
-            _btn = WX.CreateUserInfoButton(x, y, w, h, "zh_CN", false);
+            var driver = WxPlatformBridge.Driver;
+            if (driver == null || !driver.IsWeChatRuntime) return;
+            if (screenRect.width < 4f || screenRect.height < 4f) return;
+
+            _btn = driver.CreateUserInfoButton(
+                screenRect,
+                (nick, avatar) =>
+                {
+                    string safeNick = Clean(WxProfileNameFilter.Sanitize(nick));
+                    string safeAvatar = Https(avatar);
+                    if (!string.IsNullOrEmpty(safeNick))
+                    {
+#if LIANGSHAN_WX
+                        if (string.IsNullOrEmpty(safeAvatar)) AskAvatar(a => got?.Invoke(safeNick, a ?? "", null));
+                        else got?.Invoke(safeNick, safeAvatar, null);
+#else
+                        got?.Invoke(safeNick, safeAvatar, null);
+#endif
+                        return;
+                    }
+                    got?.Invoke(null, safeAvatar, "empty nick");
+                },
+                () => got?.Invoke(null, null, "wx_driver_handled_deny"));
+
             if (_btn == null) return;
-            _btn.OnTap(res =>
-            {
-                string nick = "";
-                string avatar = "";
-                string err = res == null ? "no response" : (res.errCode + " " + res.errMsg);
-                if (res != null)
-                {
-                    try
-                    {
-                        nick = res.userInfo.nickName;
-                        avatar = res.userInfo.avatarUrl ?? "";
-                    }
-                    catch (Exception e) { Debug.LogWarning("[WxProfile] " + e.Message); }
-                    if (string.IsNullOrEmpty(nick) || string.IsNullOrEmpty(avatar))
-                    {
-                        string fromRaw = NickFromRaw(res.userInfoRaw, ref avatar);
-                        if (string.IsNullOrEmpty(nick)) nick = fromRaw;
-                    }
-                }
-                avatar = Https(avatar);
-                if (!string.IsNullOrEmpty(nick))
-                {
-                    if (string.IsNullOrEmpty(avatar)) AskAvatar(a => got?.Invoke(nick, a ?? "", null));
-                    else got?.Invoke(nick, avatar, null);
-                    return;
-                }
-                Debug.LogWarning("[WxProfile] " + err);
-                if (Denied(err))
-                {
-                    got?.Invoke(null, null, err);
-                    return;
-                }
-                WX.GetUserInfo(new GetUserInfoOption
-                {
-                    lang = "zh_CN",
-                    withCredentials = false,
-                    success = info2 =>
-                    {
-                        string n = "";
-                        string a = "";
-                        if (info2 != null)
-                        {
-                            try
-                            {
-                                n = info2.userInfo.nickName;
-                                a = info2.userInfo.avatarUrl ?? "";
-                            }
-                            catch (Exception e) { Debug.LogWarning("[WxProfile] " + e.Message); }
-                            if (string.IsNullOrEmpty(n)) n = NickFromRaw(info2.rawData, ref a);
-                        }
-                        got?.Invoke(string.IsNullOrEmpty(n) ? null : n, Https(a), string.IsNullOrEmpty(n) ? err : null);
-                    },
-                    fail = _ => got?.Invoke(null, null, err),
-                });
-            });
-            if (IsTopMost(modal))
-            {
-                _btn.Show();
-                _btnShown = true;
-            }
-            else
-            {
-                _btn.Hide();
-                _btnShown = false;
-            }
+            bool topMost = IsTopMost(modal);
+            _btn.SetVisible(topMost);
+            _btnShown = topMost;
+        }
+
+#if LIANGSHAN_WX
+        [Serializable]
+        class UserBits
+        {
+            public string nickName;
+            public string avatarUrl;
         }
 
         static void AskAvatar(Action<string> done)
@@ -1186,8 +1037,6 @@ namespace Liangshan
             if (string.IsNullOrEmpty(avatar)) avatar = bits.avatarUrl ?? "";
             return bits.nickName ?? "";
         }
-#else
-        static void ShowButton(RectTransform modal, Rect screenRect, Action<string, string, string> got) { }
 #endif
 
         sealed class OverlayWatcher : MonoBehaviour
@@ -1205,7 +1054,6 @@ namespace Liangshan
 
             void Update()
             {
-#if LIANGSHAN_WX
                 if (_btn == null || _modal == null) return;
                 if (_modal.name.EndsWith("_closing", StringComparison.Ordinal))
                 {
@@ -1213,17 +1061,11 @@ namespace Liangshan
                     return;
                 }
                 bool topMost = IsTopMost(_modal);
-                if (topMost && !_btnShown)
+                if (topMost != _btnShown)
                 {
-                    _btn.Show();
-                    _btnShown = true;
+                    _btn.SetVisible(topMost);
+                    _btnShown = topMost;
                 }
-                else if (!topMost && _btnShown)
-                {
-                    _btn.Hide();
-                    _btnShown = false;
-                }
-#endif
             }
 
             void OnDestroy() => Hide();

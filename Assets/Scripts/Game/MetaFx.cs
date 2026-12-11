@@ -379,13 +379,19 @@ namespace Liangshan
             var word = BigWord(root, unlockIdx == 2 ? "获得绝技" : opt != null ? "解锁选项" : "永久强化", new Vector2(0, 358), 86);
             Burst(root, new Vector2(0, 358), 18, 460);
 
-            string icon = unlockIdx == 2 || unlockIdx == 3 ? kit.SigIcon : unlockIdx == 4 ? kit.TraitIcon : unlockIdx == 6 ? "ic_fast" : d.AtkIcon;
+            string icon = unlockIdx == 2 || unlockIdx == 3 ? kit.SigIcon
+                : unlockIdx == 4 || unlockIdx == 7 ? kit.TraitIcon
+                : unlockIdx == 6 ? "ic_fast"
+                : unlockIdx == 8 ? (d.HasUlt ? d.UltIcon : kit.FinisherIcon)
+                : d.AtkIcon;
             Ui.Box(root, Vector2.one * 240f, new Vector2(0, 184), MetaUi.RarityColor(d.Rarity).A(0.32f), Art.SoftDot, "hexGlow");
             var hex = Hex(root, icon, 148, new Vector2(0, 184), false, d.Rarity);
             Tween.Pop(hex, 0.35f, 0.12f);
 
             string name = opt != null ? opt.Name : unlockIdx == 2 ? kit.SigName :
-                unlockIdx == 5 ? d.AtkName + "·极意" : "神速突破";
+                unlockIdx == 5 ? d.AtkName + "·极意" :
+                unlockIdx == 7 ? "星核破境" :
+                unlockIdx == 8 ? "星穹终焉" : "神速突破";
             Ui.Outlined(root, name, 46, Pal.Hex("FFE7A0"), new Vector2(0, 30), new Vector2(840, 58), Pal.Ink, 3f);
 
             var subPill = Ui.Rect(root, "subPill");

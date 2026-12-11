@@ -138,10 +138,23 @@ def patch_unity_sdk() -> None:
             print("已修补 unity-sdk/sdk.js：兼容微信游戏圈 getGameClubData 协议与 errno 透传")
 
 
+def sync_share_card() -> None:
+    """将 5:4 随包高转化分享图同步进 wechat-minigame/minigame/images/share.jpg（满足微信社交素材门禁 V6_WX_SOCIAL_ART）。"""
+    src = ROOT / "Assets/StreamingAssets/share/share_brag.jpg"
+    dst = ROOT / "wechat-minigame/minigame/images/share.jpg"
+    if not src.exists():
+        print("警告：未找到 5:4 分享原图 Assets/StreamingAssets/share/share_brag.jpg")
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    print(f"已注入 5:4 随包分享图 -> {dst} ({dst.stat().st_size / 1024:.0f}KB)")
+
+
 def main() -> None:
     prepare_only = "--prepare-only" in sys.argv
     run_studio_composer(skip_game_js=prepare_only)
     if not prepare_only:
+        sync_share_card()
         drop_data_subpackage()
         patch_unity_sdk()
 

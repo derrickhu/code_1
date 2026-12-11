@@ -630,28 +630,72 @@ namespace Liangshan
 
         public static void BondTip(Transform layer, HeroId[] lineup)
         {
-            Modal(layer, "bonds", "守村羁绊", new Vector2(880, 920), out var p, Pal.Hex("2A749E"));
+            Modal(layer, "bonds", "守村羁绊与元素联招", new Vector2(900, 1340), out var p, Pal.Hex("2A749E"));
             int roleN = Defs.DistinctRoles(lineup, out _);
             float roleB = Defs.RoleSynergyBonus(lineup);
-            Ui.Skin(p, "dark", new Vector2(810, 130), new Vector2(0, 300), 1f);
-            Ui.Outlined(p, $"异职同心（当前上阵 {roleN} 种职业）", 30, Pal.Champagne, new Vector2(0, 324), new Vector2(760, 42), Pal.Ink, 1.8f);
-            Ui.Label(p, $"2职 +3% · 3职 +7% · 4职 +12%   当前生效：<color=#7CF29A>+{Mathf.RoundToInt(roleB * 100f)}%</color>",
-                24, Pal.Cream, new Vector2(0, 276), new Vector2(760, 38), TextAnchor.MiddleCenter, Fonts.Heavy);
+            var activeReacts = Defs.ActiveElementReactions(lineup);
 
-            Ui.Skin(p, "modal_well", new Vector2(828, 680), new Vector2(0, -124), 1f);
+            // 1. 异职同心总览
+            Ui.Skin(p, "dark", new Vector2(828, 122), new Vector2(0, 532), 1f);
+            Ui.Outlined(p, $"异职同心（当前上阵 {roleN} 种职业）", 29, Pal.Champagne, new Vector2(0, 556), new Vector2(780, 40), Pal.Ink, 1.8f);
+            Ui.Label(p, $"2职 +3% · 3职 +7% · 4职 +12%   当前生效：<color=#7CF29A>+{Mathf.RoundToInt(roleB * 100f)}%</color>",
+                23, Pal.Cream, new Vector2(0, 510), new Vector2(780, 36), TextAnchor.MiddleCenter, Fonts.Heavy);
+
+            // 2. 村口三系元素反应联招（v1.4.0 Sprint D2 + v1.4.1 大字高可读排版）
+            var elemSec = Ui.Pill(p, new Vector2(316, 44), new Vector2(-262, 434),
+                activeReacts.Count > 0 ? Ui.PillStyle.Gold : Ui.PillStyle.Obsidian, "elemSec");
+            var elemTxt = Ui.Outlined(elemSec.transform, $"村口元素联招 · {activeReacts.Count}/3", 21, Color.white,
+                Vector2.zero, new Vector2(292, 36), Pal.Ink, 1.5f);
+            elemTxt.resizeTextForBestFit = false;
+            var elemTip = Ui.Label(p, "同队携双系乡亲 · 局内自动触发", 21, WarmSub,
+                new Vector2(166, 434), new Vector2(490, 38), TextAnchor.MiddleRight, Fonts.Heavy);
+            elemTip.resizeTextForBestFit = false;
+
+            Ui.Skin(p, "modal_well", new Vector2(842, 356), new Vector2(0, 224), 1f);
+            for (int i = 0; i < Defs.ElementReactions.Length; i++)
+            {
+                var rd = Defs.ElementReactions[i];
+                bool on = activeReacts.Exists(x => x.Kind == rd.Kind);
+                float y = 336f - i * 112f;
+                var r = Ui.Rect(p, "react_" + i);
+                r.anchoredPosition = new Vector2(0, y);
+                r.sizeDelta = new Vector2(816, 102);
+                Ui.Skin(r, on ? "row_claim" : "row", new Vector2(816, 102), Vector2.zero, 0.6f);
+                var tagP = Ui.Pill(r, new Vector2(126, 38), new Vector2(-334, 0),
+                    on ? (rd.Kind == Defs.ElementReactKind.FireWind ? Ui.PillStyle.Crimson : rd.Kind == Defs.ElementReactKind.FireThunder ? Ui.PillStyle.Gold : Ui.PillStyle.Azure)
+                       : Ui.PillStyle.Obsidian, "tag");
+                Ui.Outlined(tagP.transform, rd.Tag, 19, Color.white, Vector2.zero, new Vector2(110, 32), Pal.Ink, 1.4f);
+                Ui.Label(r, $"「{rd.Name}」{rd.Formula}", 24, on ? Pal.Champagne : WarmTitle,
+                    new Vector2(-42, 22), new Vector2(440, 36), TextAnchor.MiddleLeft, Fonts.Heavy);
+                var descLbl = Ui.Label(r, rd.Desc, 21, on ? Pal.Hex("8CF2AE") : WarmSub,
+                    new Vector2(58, -20), new Vector2(636, 46), TextAnchor.MiddleLeft, Fonts.Bold);
+                descLbl.resizeTextForBestFit = false;
+                descLbl.horizontalOverflow = HorizontalWrapMode.Wrap;
+                if (on)
+                {
+                    var actP = Ui.Pill(r, new Vector2(118, 36), new Vector2(332, 22), Ui.PillStyle.Jade, "on");
+                    Ui.Outlined(actP.transform, "★生效中", 19, Color.white, Vector2.zero, new Vector2(102, 30), Pal.Hex("0E3A18"), 1.3f);
+                }
+            }
+
+            // 3. 乡亲情义羁绊
+            var bondSec = Ui.Pill(p, new Vector2(228, 44), new Vector2(-305, 8), Ui.PillStyle.Azure, "bondSec");
+            Ui.Outlined(bondSec.transform, "乡亲情义羁绊", 21, Color.white, Vector2.zero, new Vector2(204, 36), Pal.Ink, 1.5f);
+
+            Ui.Skin(p, "modal_well", new Vector2(842, 540), new Vector2(0, -296), 1f);
             for (int i = 0; i < Defs.Bonds.Length; i++)
             {
                 var bd = Defs.Bonds[i];
                 bool on = Array.IndexOf(lineup, bd.A) >= 0 && Array.IndexOf(lineup, bd.B) >= 0;
-                float y = 166 - i * 94;
+                float y = -82f - i * 84f;
                 var r = Ui.Rect(p, "bond" + i);
                 r.anchoredPosition = new Vector2(0, y);
-                r.sizeDelta = new Vector2(804, 84);
-                Ui.Skin(r, on ? "row_claim" : "row", new Vector2(804, 84), Vector2.zero, 0.6f);
-                Ui.Label(r, $"「{bd.Name}」{Defs.Hero(bd.A).Name} + {Defs.Hero(bd.B).Name}", 26, on ? Pal.Hex("9E580C") : WarmTitle,
-                    new Vector2(-150, 0), new Vector2(460, 44), TextAnchor.MiddleLeft, Fonts.Heavy);
-                Ui.Label(r, bd.Desc + (on ? "  ★生效中" : ""), 23, on ? Pal.GreenDeep : WarmSub,
-                    new Vector2(216, 0), new Vector2(320, 44), TextAnchor.MiddleRight, Fonts.Heavy);
+                r.sizeDelta = new Vector2(816, 76);
+                Ui.Skin(r, on ? "row_claim" : "row", new Vector2(816, 76), Vector2.zero, 0.6f);
+                Ui.Label(r, $"「{bd.Name}」{Defs.Hero(bd.A).Name} + {Defs.Hero(bd.B).Name}", 25, on ? Pal.Champagne : WarmTitle,
+                    new Vector2(-150, 0), new Vector2(460, 42), TextAnchor.MiddleLeft, Fonts.Heavy);
+                Ui.Label(r, bd.Desc + (on ? "  ★生效中" : ""), 22, on ? Pal.Hex("7CF29A") : WarmSub,
+                    new Vector2(216, 0), new Vector2(330, 42), TextAnchor.MiddleRight, Fonts.Heavy);
             }
         }
     }

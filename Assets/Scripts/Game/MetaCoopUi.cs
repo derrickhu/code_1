@@ -80,13 +80,38 @@ namespace Liangshan
                 }, 30, null, canDiv ? Pal.Hex("542F06") : (Color?)null);
             if (canDiv) Dot(divBtn, new Vector2(92f, 34f));
 
-            // 3. 邻村老乡王牌快照列表（5 位高战力兄台，点击「借兄出战」0 秒入战）
-            var secTag = Ui.Pill(p, new Vector2(236f, 40f), new Vector2(-325f, 250f), Ui.PillStyle.Azure, "allySec");
-            var secTxt = Ui.Outlined(secTag.transform, "今日在线兄台", 21, Color.white, Vector2.zero, new Vector2(206f, 34f), Pal.Ink, 1.5f);
+            // 3. 邻村老乡王牌快照列表（5 位高战力老乡，点击「借兄出战」0 秒入战）
+            bool canLeap = Meta.CanWaveLeapCoop(S);
+            bool leapOn = canLeap && PlayerPrefs.GetInt("wave_leap_coop", 1) != 0;
+            var secTag = Ui.Pill(p, new Vector2(216f, 40f), new Vector2(-335f, 250f), Ui.PillStyle.Azure, "allySec");
+            var secTxt = Ui.Outlined(secTag.transform, "今日在线老乡", 21, Color.white, Vector2.zero, new Vector2(188f, 34f), Pal.Ink, 1.5f);
             Fit(secTxt, 18);
-            var dropTxt = Ui.Label(p, "通关必掉：装备箱×1 · 改装芯片×2 · 破译扳手×1", 21, Pal.Hex("8A5418"),
-                new Vector2(138f, 250f), new Vector2(610f, 34f), TextAnchor.MiddleRight, Fonts.Heavy);
-            Fit(dropTxt, 18);
+
+            if (canLeap)
+            {
+                var leapPill = Ui.Pill(p, new Vector2(270f, 40f), new Vector2(-74f, 250f),
+                    leapOn ? Ui.PillStyle.Jade : Ui.PillStyle.Obsidian, "coopLeap");
+                var leapTxt = Ui.Outlined(leapPill.transform, leapOn ? "极速跃迁3波 · 开" : "极速跃迁3波 · 关", 19,
+                    leapOn ? Color.white : Pal.Hex("C8D6E4"), Vector2.zero, new Vector2(246f, 34f), Pal.Ink, 1.4f);
+                Fit(leapTxt, 16);
+                Ui.Tap(leapPill, () =>
+                {
+                    PlayerPrefs.SetInt("wave_leap_coop", leapOn ? 0 : 1);
+                    PlayerPrefs.Save();
+                    Sfx.Play(Snd.Tap, 0.72f);
+                    Ui.Toast(leapOn ? "已关闭极速跃迁：将从第 1 波正常开打" : "已开启极速跃迁：开局直冲第 3 波并附带起步金币！", 200f);
+                    CoopHub(layer);
+                }, leapPill.transform);
+                var dropTxt = Ui.Label(p, "必掉：装备箱·改装芯片·破译扳手", 20, Pal.Hex("8A5418"),
+                    new Vector2(256f, 250f), new Vector2(360f, 34f), TextAnchor.MiddleRight, Fonts.Heavy);
+                Fit(dropTxt, 17);
+            }
+            else
+            {
+                var dropTxt = Ui.Label(p, "通关必掉：装备箱×1 · 改装芯片×2 · 破译扳手×1", 21, Pal.Hex("8A5418"),
+                    new Vector2(138f, 250f), new Vector2(610f, 34f), TextAnchor.MiddleRight, Fonts.Heavy);
+                Fit(dropTxt, 18);
+            }
 
             var allies = Meta.CoopAllies(S, today);
             const float rowH = 166f;
@@ -126,7 +151,7 @@ namespace Liangshan
                     if (Meta.CoopTriesLeft(S) > 0)
                     {
                         Close(m);
-                        Game.I.StartCoop(capAlly);
+                        Game.I.StartCoop(capAlly, leapOn);
                         return;
                     }
                     if (Meta.CanAddAdCoopTry(S))
@@ -137,7 +162,7 @@ namespace Liangshan
                             {
                                 Save();
                                 if (m) Close(m);
-                                Game.I.StartCoop(capAlly);
+                                Game.I.StartCoop(capAlly, leapOn);
                             }
                         });
                         return;

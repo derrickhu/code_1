@@ -108,8 +108,104 @@ namespace Liangshan
             s.StartCoroutine(s.Push(reason, true));
         }
 
+        /// <summary>
+        /// GM 一键清档云端强覆写通道（forceOverwrite）：
+        /// 即使当前处于 CacheOnly 或远端存在更新版本（409 STALE_UPDATE），也自动取齐远端时间戳并把全新空档强制覆盖回云端，
+        /// 杜绝测试清档后重进游戏被旧云档拉回。
+        /// </summary>
+        public static void WipeRemote(Action<bool> done = null)
+        {
+            if (Profile.Volatile || Application.isBatchMode)
+            {
+                done?.Invoke(true);
+                return;
+            }
+            _armed = true;
+            It.StartCoroutine(It.RunWipeRemote(done));
+        }
+
+        IEnumerator RunWipeRemote(Action<bool> done)
+        {
+            _pushAt = -1f;
+            float waitUntil = Time.realtimeSinceStartup + 4f;
+            while (_syncing && Time.realtimeSinceStartup < waitUntil) yield return null;
+
+            string err = null;
+            if (!_ready || string.IsNullOrEmpty(Backend.UserId))
+            {
+                yield return Backend.EnsureToken(e => err = e);
+                _ready = err == null && !string.IsNullOrEmpty(Backend.UserId);
+            }
+            if (!_ready)
+            {
+                Debug.LogWarning("[CloudSync] WipeRemote aborted: login unavailable");
+                done?.Invoke(false);
+                yield break;
+            }
+
+            string raw = Profile.Raw;
+            if (string.IsNullOrEmpty(raw))
+            {
+                done?.Invoke(false);
+                yield break;
+            }
+
+            _syncing = true;
+            bool ok = false;
+            long baseAt = _m.baseRemote;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                long sent = Math.Max(Backend.NowMs(), Math.Max(_m.updatedAt, baseAt) + 1L);
+                _m.updatedAt = sent;
+                _m.baseRemote = baseAt;
+                _m.dirty = true;
+                WriteMeta();
+
+                var body = new PushBody
+                {
+                    schemaVersion = CloudConfig.SchemaVersion,
+                    updatedAt = sent,
+                    baseRemoteUpdatedAt = baseAt,
+                    clientFingerprint = Fingerprint(),
+                    payload = new CloudPayload { save = raw }
+                };
+                CloudReply reply = null;
+                err = null;
+                yield return Backend.Call(CloudConfig.PushPath, JsonUtility.ToJson(body), (s, r, e) => { reply = r; err = e; });
+
+                if (err == null)
+                {
+                    long remoteAt = reply != null && reply.data != null && reply.data.updatedAt > 0L ? reply.data.updatedAt : sent;
+                    _m.updatedAt = remoteAt;
+                    _m.baseRemote = remoteAt;
+                    _m.dirty = false;
+                    _fail = 0;
+                    _disabled = false;
+                    _retryAt = -1f;
+                    Confirm();
+                    WriteMeta();
+                    PlayerPrefs.Save();
+                    ok = true;
+                    break;
+                }
+
+                // 遇到 409 STALE_UPDATE 时不回滚为旧云档，改为接管远端时间戳后执行 forceOverwrite 二次覆盖
+                if (attempt == 0 && reply != null && reply.code == "STALE_UPDATE" && reply.data != null && reply.data.remote != null)
+                {
+                    baseAt = Math.Max(baseAt, reply.data.remote.updatedAt);
+                    continue;
+                }
+
+                Debug.LogWarning("[CloudSync] WipeRemote forceOverwrite failed: " + err);
+                break;
+            }
+            _syncing = false;
+            done?.Invoke(ok);
+        }
+
         IEnumerator RunStartup(Action ready)
         {
+            PublishBridge.Init();
             Analytics.InitOnly();
             GameManage.Init();
             HookHide();
